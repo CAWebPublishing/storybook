@@ -4,7 +4,11 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Preserve the `caweb-schema` executable when publishing from a clean checkout and build before the npm publish step.
+
 ### Changed
+- Commit generated `build/` output so fresh checkouts can use compiled exports without building.
 - Update the package description for the initial repository release.
 - Use the published Webpack 3 package for development instead of a local tarball.
 - Ignore generated Storybook output, logs, local overrides, and editor files while keeping tests and GitHub configuration trackable.

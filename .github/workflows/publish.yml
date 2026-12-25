@@ -21,6 +21,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Verify committed build output
+        run: |
+          if [ -n "$(git status --porcelain --untracked-files=all -- build)" ]; then
+            echo "Build output is out of date; regenerate and commit it." >&2
+            git status --short --untracked-files=all -- build
+            exit 1
+          fi
       - run: npm test
 
   publish-npm:
@@ -42,6 +49,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org/
       - run: npm ci
+      - run: npm run build
       - name: Prepare package version
         id: package
         run: |

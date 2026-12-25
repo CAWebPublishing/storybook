@@ -48,6 +48,51 @@ function fixture(t) {
   return root;
 }
 
+test('a clean package retains the schema executable after its prepack build', (t) => {
+  const project = fixture(t);
+  const source = path.resolve(import.meta.dirname, '..');
+  for (const entry of ['package.json', 'bin', 'scripts', 'src']) {
+    fs.cpSync(path.join(source, entry), path.join(project, entry), { recursive: true });
+  }
+  fs.symlinkSync(path.join(source, 'node_modules'), path.join(project, 'node_modules'),
+    process.platform === 'win32' ? 'junction' : 'dir');
+  const packed = spawnSync('npm', ['pack', '--json', '--pack-destination', project], {
+    cwd: project, encoding: 'utf8', timeout: 120_000,
+  });
+  assert.ifError(packed.error);
+  assert.equal(packed.status, 0, packed.stderr);
+  const filesIn = (root) => fs.readdirSync(root, { recursive: true })
+    .filter((name) => fs.statSync(path.join(root, name)).isFile()).sort();
+  const generated = path.join(project, 'build');
+  const committed = path.join(source, 'build');
+  const files = filesIn(generated);
+  assert.deepEqual(filesIn(committed), files, 'The checked-in build must match a clean build');
+  for (const file of files) {
+    assert.deepEqual(fs.readFileSync(path.join(committed, file)),
+      fs.readFileSync(path.join(generated, file)), `Outdated build output: ${file}`);
+  }
+  const output = JSON.parse(packed.stdout);
+  const artifact = Array.isArray(output) ? output[0] : Object.values(output)[0];
+  const extract = spawnSync('tar', ['-xzf', path.join(project, artifact.filename), '-C', project], {
+    encoding: 'utf8',
+  });
+  assert.ifError(extract.error);
+  assert.equal(extract.status, 0, extract.stderr);
+  const packageDir = path.join(project, 'package');
+  const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'));
+  assert.equal(manifest.bin['caweb-schema'], './bin/caweb-schema.js');
+  const consumer = path.join(project, 'consumer');
+  component(consumer, 'Title');
+  const executable = path.join(packageDir, manifest.bin['caweb-schema']);
+  const args = ['--root-dir', consumer, '--roots', 'components', '--schema-path', 'schemas/custom.json'];
+  const result = process.platform === 'win32'
+    ? spawnSync(process.execPath, [executable, ...args], { encoding: 'utf8' })
+    : spawnSync(executable, args, { encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(fs.existsSync(path.join(consumer, 'schemas/custom.json')));
+});
+
 function component(root, title) {
   const directory = path.join(root, 'components/demo');
   fs.mkdirSync(directory, { recursive: true });

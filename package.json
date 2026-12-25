@@ -20,6 +20,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "bin",
     "build",
     "src",
     "schemas",
@@ -27,7 +28,7 @@
     "CHANGELOG.md"
   ],
   "bin": {
-    "caweb-schema": "./build/schema/cli.js"
+    "caweb-schema": "./bin/caweb-schema.js"
   },
   "scripts": {
     "build": "node scripts/build.js",

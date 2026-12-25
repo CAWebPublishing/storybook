@@ -166,12 +166,14 @@ from `buildSchema` during package compilation, not maintained separately.
 
 ```bash
 npm install
-npm run build
 npm test
 npm pack
 ```
 
-`build/` contains compiled tooling modules, not design-system frontend assets.
+`build/` contains committed compiled tooling modules, not design-system frontend
+assets, so a fresh checkout does not need a build before use. After changing
+source files, run `npm run build` and commit the updated `build/` output. CI
+checks that rebuilding does not change or add generated files.
 Root `tests/` owns generic builder, classname editor/rules, panel splitting,
 SCSS preview, attribute/schema, story-args, and story-cleanup regressions, in
 addition to package integration tests. Source-level harnesses load this project's
@@ -180,6 +182,14 @@ stylesheet, validation callback, and Divi checks stay in the consuming project.
 
 `prepack` compiles the browser/Node entries and canonical schema. Development and
 peer dependencies use the published `@caweb/webpack` 3.x package.
+
+For the first publication, if the package does not yet have a trusted publisher,
+use an npm account authorized to publish to the `@caweb` scope and run
+`npm publish --access public` after building and testing. Once the package exists,
+configure its npm trusted publisher for `CAWebPublishing/storybook` and
+`publish.yml`, allowing direct `npm publish`. Create the corresponding GitHub
+Release for a manually published version; rerunning the publish job for that
+same version will fail because npm does not permit republishing it.
 
 GitHub Actions installs dependencies, builds, and tests pull requests and pushes
 to `main`. After tests pass on `main`, it publishes to npm and creates a GitHub
