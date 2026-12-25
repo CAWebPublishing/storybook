@@ -1,0 +1,570 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import * as sass from 'sass';
+import { addNestedRule, addRule, parseStyles, removeRule, updateRule } from '@caweb/storybook/addons/scss-builder/model.js';
+import { compilePreview, registerScssMiddleware } from '@caweb/storybook/utils/scssApi.js';
+import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
+
+test('structured edits preserve imports, nesting, comments, variables, and existing markers', () => {
+  const source = "@import 'core';\n\n// scss-docs-start card\n.card {\n  $local: 1;\n  color: red;\n  // hover note\n  &:hover { color: blue; }\n}\n// scss-docs-end card\n";
+  const rules = parseStyles(source);
+  assert.equal(rules.length, 2);
+  const result = updateRule(source, rules[1].offset, '&:focus', [{ ...rules[1].declarations[0], value: 'green' }], 'caweb-card');
+  assert.equal(result, source.replace('&:hover { color: blue;', '&:focus { color: green;'));
+});
+
+test('new and previously unmarked rules receive docs markers', () => {
+  const source = '@import "core";\n\n.card { color: red; }\n';
+  const rule = parseStyles(source)[0];
+  const result = updateRule(source, rule.offset, '.card', [{ ...rule.declarations[0], value: 'blue' }], 'caweb-card');
+  assert.match(result, /\/\/ scss-docs-start caweb-card-root\n\.card \{ color: blue; \}\n\/\/ scss-docs-end caweb-card-root/);
+  const added = addRule(result, '.new', [{ property: 'display', value: 'grid' }], 'caweb-card');
+  assert.match(added, /scss-docs-start caweb-card-new/);
+  assert.throws(() => parseStyles('.broken {'), /Unclosed block/);
+});
+
+test('component-based section names avoid collisions without renaming existing markers', () => {
+  const source = '// scss-docs-start caweb-profilebanner-root\n// scss-docs-end caweb-profilebanner-root\n' +
+    '// scss-docs-start caweb-scss-builder-1\n.old {}\n// scss-docs-end caweb-scss-builder-1\n';
+  const first = addRule(source, '.profilebanner', [], 'caweb-profilebanner');
+  assert.ok(first.startsWith(source));
+  assert.match(first, /scss-docs-start caweb-profilebanner-root-2\n\.profilebanner/);
+  assert.match(first, /scss-docs-end caweb-profilebanner-root-2/);
+  const second = addRule(first, '.profilebanner', [], 'caweb-profilebanner');
+  assert.match(second, /scss-docs-start caweb-profilebanner-root-3/);
+  const unrelated = '// scss-docs-start caweb-profilebanner-root-extra\n// scss-docs-end caweb-profilebanner-root-extra\n';
+  assert.match(addRule(unrelated, '.profilebanner', [], 'caweb-profilebanner'),
+    /scss-docs-start caweb-profilebanner-root\n\.profilebanner/);
+  assert.throws(() => addRule('', '.profilebanner', [], ''), /section name is required/);
+});
+
+test('section descriptions follow selectors, states, and enclosing at-rules', () => {
+  for (const [selector, prefix, expected] of [
+    ['.profilebanner', 'caweb-profilebanner', 'root'],
+    ['.profilebanner .title', 'caweb-profilebanner', 'title'],
+    ['.profilebanner-title', 'caweb-profilebanner', 'title'],
+    ['.profilebanner:hover', 'caweb-profilebanner', 'hover'],
+    ['.profilebanner .title:focus-visible', 'caweb-profilebanner', 'title-focus-visible'],
+    ['.profile-banner__title', 'caweb-profile-banner', 'title'],
+    ['.card-body, .card-footer', 'caweb-card', 'body-footer'],
+    ['[aria-expanded="true"]', 'caweb-card', 'aria-expanded-true'],
+    ['*', 'caweb-card', 'root'],
+  ]) {
+    const result = addRule('', selector, [{ property: 'color', value: 'red' }], prefix);
+    assert.ok(result.startsWith(`// scss-docs-start ${prefix}-${expected}\n`), result);
+    assert.ok(result.endsWith(`// scss-docs-end ${prefix}-${expected}\n`), result);
+    assert.equal(sass.compileString(result).css, sass.compileString(`${selector} { color: red; }`).css);
+  }
+  const source = '@media (min-width: 768px) {\n  .profilebanner { color: red; }\n}\n';
+  const rule = parseStyles(source)[0];
+  const result = updateRule(source, rule.offset, rule.selector,
+    [{ ...rule.declarations[0], value: 'blue' }], 'caweb-profilebanner');
+  assert.match(result, /scss-docs-start caweb-profilebanner-media-min-width-768px\n@media/);
+  assert.match(result, /scss-docs-end caweb-profilebanner-media-min-width-768px/);
+});
+
+test('new rules use SCSS nesting without changing compiled selectors or declaration order', () => {
+  for (const selector of [
+    '.card .title',
+    '.card > .title',
+    '.card + .card .title',
+    '.card ~ .card .title:hover::before',
+    '.card:is(.wide, .narrow) > [data-label="a b"]:hover',
+    '.card .title, .page .title',
+    '.card /* selector note */ .title',
+    ".#{'card'} .title",
+  ]) {
+    const result = addRule('', selector, [{ property: 'color', value: 'red', important: true }], 'caweb-card');
+    assert.equal(sass.compileString(result).css, sass.compileString(`${selector} { color: red !important; }`).css, selector);
+    if (selector === '.card .title') {
+      assert.match(result, /\.card \{\n  \.title \{\n    color: red !important;\n  \}\n\}/);
+    }
+    if (selector.includes(', .page') || selector.includes('#{')) {
+      assert.equal(parseStyles(result)[0].selector, selector);
+    }
+    if (selector.includes('/*')) assert.ok(result.includes(`${selector} {`), result);
+  }
+  assert.throws(() => addRule('', '.card .title >', [], 'caweb-card'), /trailing combinators/);
+});
+
+test('applying nested rules preserves cascade position, comments, variables, and existing sections', () => {
+  const source = '// scss-docs-start original\n.card { .title { color: red; } }\n// scss-docs-end original\n' +
+    '.page .title { color: blue; }\n// last rule\n.card .title { $tone: green; color: red; &:hover { color: purple; } }\n';
+  const rule = parseStyles(source).at(-2);
+  assert.equal(rule.selector, '.card .title');
+  const result = updateRule(source, rule.offset, rule.selector,
+    [{ ...rule.declarations[0], value: '$tone' }], 'caweb-card');
+  assert.equal(sass.compileString(result).css, sass.compileString(source.replace('$tone: green; color: red;', '$tone: green; color: $tone;')).css);
+  assert.ok(result.startsWith(source.slice(0, rule.offset)));
+  assert.match(result, /scss-docs-start caweb-card-title\n\.card \{\n  \.title \{/);
+  assert.match(result, /\$tone: green;/);
+  assert.match(result, /&:hover/);
+  const repeated = updateRule(result, parseStyles(result).at(-2).offset, '.title',
+    parseStyles(result).at(-2).declarations, 'caweb-card');
+  assert.equal(repeated, result);
+  const appended = addRule(source, '.card .title', [{ property: 'color', value: 'green' }], 'caweb-card');
+  assert.ok(appended.startsWith(source));
+  assert.equal(sass.compileString(appended).css, sass.compileString(`${source}\n.card .title { color: green; }`).css);
+});
+
+test('removing a declaration or nested rule preserves surrounding comments and other nodes', () => {
+  const source = '// scss-docs-start card\n.card {\n  color: red;\n  // spacing\n  padding: 1rem;\n  &:hover { color: blue; }\n}\n// scss-docs-end card\n';
+  const rules = parseStyles(source);
+  const updated = updateRule(source, rules[0].offset, '.card', [rules[0].declarations[1]], 'caweb-card');
+  assert.equal(updated, source.replace('  color: red;\n', ''));
+  const nested = parseStyles(updated)[1];
+  const removed = removeRule(updated, nested.offset, 'caweb-card');
+  assert.equal(removed, updated.replace('  &:hover { color: blue; }\n', ''));
+  const unmarked = '.card {\n  &:hover { color: red; }\n}\n';
+  const wrapped = removeRule(unmarked, parseStyles(unmarked)[1].offset, 'caweb-card');
+  assert.match(wrapped, /scss-docs-start caweb-card-root\n\.card \{/);
+});
+
+test('new declarations end with a semicolon after nested rules', () => {
+  const source = '// scss-docs-start card\n.card {\n  &:hover { color: red; }\n}\n// scss-docs-end card\n';
+  const rule = parseStyles(source)[0];
+  const updated = updateRule(source, rule.offset, rule.selector, [{ property: 'display', value: 'grid' }], 'caweb-card');
+  assert.match(updated, /display: grid;/);
+});
+
+test('nested additions preserve parent declarations, existing children, markers, and surrounding rule order', () => {
+  const source = '// scss-docs-start card\n.card {\n  $tone: red;\n  color: $tone;\n' +
+    '  // existing child\n  .old { display: block; }\n}\n// scss-docs-end card\n.page .title { color: blue; }\n';
+  for (const selector of ['.title', '&:hover', '> .icon', '.title:hover', '.title, .subtitle']) {
+    const parent = parseStyles(source)[0];
+    const result = addNestedRule(source, parent.offset, selector,
+      [{ property: 'color', value: '$tone', important: true }], 'caweb-card');
+    assert.equal(sass.compileString(result).css,
+      sass.compileString(source.replace('\n}\n// scss-docs-end card',
+        `\n  ${selector} { color: $tone !important; }\n}\n// scss-docs-end card`)).css);
+    assert.ok(result.startsWith(source.slice(0, source.indexOf('\n}\n'))));
+    assert.ok(result.endsWith('// scss-docs-end card\n.page .title { color: blue; }\n'));
+    assert.equal((result.match(/scss-docs-start/g) || []).length, 1);
+    assert.match(parseStyles(result)[0].block, /color: \$tone;[\s\S]*\.old[\s\S]*!important/);
+  }
+});
+
+test('nested additions support deeper parents and mark unmarked at-rule sections', () => {
+  const source = '@media (min-width: 768px) {\n  .card {\n    .title { color: red; }\n  }\n}\n.other { color: blue; }\n';
+  const parent = parseStyles(source)[1];
+  const result = addNestedRule(source, parent.offset, '&:hover',
+    [{ property: 'color', value: 'green' }], 'caweb-card');
+  assert.equal(sass.compileString(result).css, sass.compileString(source.replace(
+    '.title { color: red; }', '.title { color: red; &:hover { color: green; } }')).css);
+  assert.match(result, /scss-docs-start caweb-card-media-min-width-768px\n@media/);
+  assert.match(result, /\n      &:hover \{\n        color: green;\n      \}\n    \}/);
+  assert.throws(() => addNestedRule(source, -1, '.child', [], 'caweb-card'), /no longer exists/);
+  assert.throws(() => addNestedRule(source, parent.offset, '', [], 'caweb-card'), /selector is required/);
+  assert.throws(() => addNestedRule(source, parent.offset, '.child', [{ property: 'color', value: '' }], 'caweb-card'),
+    /property and a value/);
+});
+
+test('output pane and declaration rows adapt to wide and narrow panels', async () => {
+  const { parseAsync, transformAsync } = await import('@babel/core');
+  const React = await import('react');
+  const styles = await import('@caweb/storybook/addons/scss-builder/styles.js');
+  const config = JSON.parse(fs.readFileSync(new URL('../src/addons/scss-builder/builder.json', import.meta.url), 'utf8'));
+  const source = fs.readFileSync(new URL('../src/addons/scss-builder/index.jsx', import.meta.url), 'utf8');
+  const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
+  const declaration = ast.program.body.find((node) => node.type === 'FunctionDeclaration' && node.id.name === 'ScssBuilderPanel');
+  const selectionEffect = declaration.body.body.find((node) => node.type === 'ExpressionStatement' &&
+    node.expression.type === 'CallExpression' && node.expression.callee.name === 'useEffect' &&
+    source.slice(node.start, node.end).includes('setSelector(rule.selector)'));
+  const { code } = await transformAsync(source.slice(declaration.start, declaration.end), {
+    babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  });
+  const find = (element, predicate) => {
+    if (!React.isValidElement(element)) return null;
+    if (predicate(element)) return element;
+    for (const child of React.Children.toArray(element.props.children)) {
+      const match = find(child, predicate);
+      if (match) return match;
+    }
+    return null;
+  };
+  for (const isWide of [true, false]) {
+    const draft = '.card { color: red; }';
+    const state = [isWide, 'src/components/other', 'src/components/card', draft, draft, 'revision', '', '', true, false, -1, '.new', [{ property: 'display', value: 'grid' }], false];
+    const updates = [];
+    let index = 0;
+    const dependencies = {
+      React,
+      useStorybookApi: () => ({ getCurrentStoryData: () => ({ id: 'card', title: 'Components/Card' }) }),
+      useRef: () => ({ current: null }),
+      useState: () => {
+        const slot = index++;
+        return [state[slot], (value) => { updates[slot] = value; }];
+      },
+      useMemo: (fn) => fn(),
+      useCallback: (fn) => fn,
+      useEffect: () => {},
+      config,
+      parseStyles,
+      addRule,
+      addNestedRule,
+      updateRule,
+      removeRule,
+      ...styles,
+    };
+    const Panel = Function(...Object.keys(dependencies), `let nextOwner = 0;\n${code}\nreturn ScssBuilderPanel;`)(...Object.values(dependencies));
+    const synchronizeSelection = () => Function(
+      'useEffect', 'parsed', 'selected', 'editing', 'setSelector', 'setDeclarations', 'setSelected', 'setEditing',
+      source.slice(selectionEffect.start, selectionEffect.end),
+    )(
+      (callback) => callback(), { rules: parseStyles(state[3]) }, state[10], state[13],
+      (value) => { updates[11] = value; }, (value) => { updates[12] = value; },
+      (value) => { updates[10] = value; }, (value) => { updates[13] = value; },
+    );
+    const tree = Panel();
+    const panes = find(tree, (element) => element.type === 'div' && element.props.style?.flexDirection === (isWide ? 'row' : 'column'));
+    assert.ok(panes);
+    const textarea = find(panes, (element) => element.type === 'textarea' && element.props['aria-label'] === 'SCSS source');
+    assert.equal(textarea.props.value, draft);
+    assert.equal(textarea.props.wrap, 'off');
+    textarea.props.onChange({ target: { value: '.card { color: blue; }' } });
+    assert.equal(updates[3], '.card { color: blue; }');
+    const output = find(panes, (element) => element.type === 'fieldset' && element.props.style?.flexDirection === 'column');
+    assert.equal(output.props.style.flex, isWide ? '1 1 0%' : 'none');
+    const declarationRow = find(panes, (element) => element.type === 'div' && element.props.style === styles.rowStyle);
+    const [property, value, actions] = React.Children.toArray(declarationRow.props.children);
+    assert.equal(declarationRow.props.style.display, 'grid');
+    assert.equal(declarationRow.props.style.gridTemplateColumns, 'minmax(0, 1fr)');
+    assert.deepEqual([property, value].map((label) => React.Children.toArray(label.props.children)[0]), ['Property', 'Value']);
+    for (const label of [property, value]) {
+      assert.equal(label.type, 'label');
+      assert.equal(find(label, (element) => element.type === 'input' && element.props.type === 'checkbox'), null);
+    }
+    const important = find(actions, (element) => element.type === 'input' && element.props.type === 'checkbox');
+    assert.equal(important.props.checked, false);
+    important.props.onChange({ target: { checked: true } });
+    assert.deepEqual(updates[12](state[12]), [{ property: 'display', value: 'grid', important: true }]);
+    find(actions, (element) => element.type === 'button' && element.props['aria-label'] === 'Remove declaration 1')
+      .props.onClick();
+    assert.deepEqual(updates[12](state[12]), []);
+    find(tree, (element) => element.type === 'button' && element.props.children === 'Add rule').props.onClick();
+    assert.match(updates[3], /scss-docs-start caweb-card-new\n\.new/);
+    assert.doesNotMatch(updates[3], /caweb-other|caweb-scss-builder/);
+    assert.equal(updates[10], 1);
+    assert.equal(updates[6], 'Rule updated in the SCSS draft.');
+    state[10] = 0;
+    state[11] = '.card .title';
+    state[13] = true;
+    index = 0;
+    const editing = Panel();
+    find(editing, (element) => element.type === 'button' && element.props.children === 'Apply rule').props.onClick();
+    assert.equal(updates[10], 1, 'Keep the edited declaration rule selected after adding a nesting wrapper');
+    assert.match(updates[3], /scss-docs-start caweb-card-title\n\.card \{\n  \.title/);
+    state[11] = '';
+    state[12] = [];
+    state[13] = false;
+    index = 0;
+    const parent = Panel();
+    const block = find(parent, (element) => element.type === 'textarea' && element.props['aria-label'] === 'Selected rule SCSS');
+    assert.equal(block.props.readOnly, true);
+    assert.equal(block.props.value, draft);
+    const nestedField = find(parent, (element) => element.type === 'label' &&
+      React.Children.toArray(element.props.children)[0] === 'Nested selector');
+    assert.equal(find(nestedField, (element) => element.type === 'input').props.value, '');
+    assert.equal(find(parent, (element) => element.type === 'div' && element.props.style === styles.rowStyle), null);
+    assert.equal(find(parent, (element) => element.type === 'button' && element.props.children === 'Add nested rule').props.disabled, true);
+    find(parent, (element) => element.type === 'button' && element.props.children === 'Edit selected rule').props.onClick();
+    assert.equal(updates[13], true);
+    state[13] = true;
+    synchronizeSelection();
+    assert.equal(updates[11], '.card');
+    assert.deepEqual(updates[12], parseStyles(draft)[0].declarations);
+    index = 0;
+    const editMode = Panel();
+    find(editMode, (element) => element.type === 'button' && element.props.children === 'Back to adding nested rules').props.onClick();
+    assert.equal(updates[13], false);
+    state[13] = false;
+    synchronizeSelection();
+    assert.equal(updates[11], '');
+    assert.deepEqual(updates[12], []);
+    find(parent, (element) => element.type === 'select').props.onChange({ target: { value: '0' } });
+    assert.equal(updates[10], 0);
+    assert.equal(updates[11], '');
+    assert.deepEqual(updates[12], []);
+    assert.equal(updates[13], false);
+    state[11] = '.title';
+    state[12] = [{ property: 'color', value: 'blue' }];
+    updates[10] = undefined;
+    index = 0;
+    const nesting = Panel();
+    find(nesting, (element) => element.type === 'button' && element.props.children === 'Add nested rule').props.onClick();
+    assert.equal(updates[10], undefined, 'Keep the parent selected when adding a child');
+    assert.equal(updates[6], 'Nested rule added to the SCSS draft.');
+    assert.equal(sass.compileString(updates[3]).css,
+      sass.compileString('.card { color: red; .title { color: blue; } }').css);
+    state[3] = updates[3];
+    synchronizeSelection();
+    assert.equal(updates[11], '', 'Clear the nested selector after adding a child');
+    assert.deepEqual(updates[12], [], 'Clear child declarations without changing the parent');
+  }
+});
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-scss-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const components = path.join(root, 'components');
+  const component = path.join(components, 'card');
+  fs.mkdirSync(component, { recursive: true });
+  const target = path.join(component, 'styles.scss');
+  const entry = path.join(root, 'index.scss');
+  fs.writeFileSync(target, '$color: red;\n.card { color: $color; }\n');
+  fs.writeFileSync(entry, "@import 'components/card/styles';\n.other { color: black; }\n");
+  return { root, components, component, target, entry };
+}
+
+test('live preview compiles the entire entry with the unsaved stylesheet replacing the original', async (t) => {
+  const { root, target, entry } = fixture(t);
+  const source = addRule('$color: blue;\n', '.card .title:hover', [{ property: 'color', value: '$color' }], 'caweb-card');
+  const css = await compilePreview({
+    entry, target, source, loadPaths: [root],
+  });
+  assert.match(source, /\.card \{\n  \.title \{\n    &:hover/);
+  assert.match(css, /\.card \.title:hover\s*\{\s*color: blue;/);
+  assert.doesNotMatch(css, /color: red/);
+  assert.match(css, /\.other\s*\{\s*color: black;/);
+  assert.match(fs.readFileSync(target, 'utf8'), /red/);
+});
+
+test('live preview resolves draft assets relative to their Sass source', async (t) => {
+  const { root, target, entry } = fixture(t);
+  const css = await compilePreview({
+    entry, target, source: '.card { background: url("./image.png#icon"); }', loadPaths: [root],
+  });
+  assert.ok(css.includes(encodeURIComponent(path.join(path.dirname(target), 'image.png'))));
+  assert.match(css, /#icon/);
+});
+
+test('middleware rejects stale saves and escaping symlinks and writes only the requested stylesheet', async (t) => {
+  const { root, components, component, target, entry } = fixture(t);
+  const routes = {};
+  const router = Object.fromEntries(['get', 'post', 'put'].map((method) =>
+    [method, (url, handler) => { routes[`${method} ${url}`] = handler; }]));
+  registerScssMiddleware(router, { roots: [components], entry, loadPaths: [root], assetRoots: [components] });
+  const call = async (method, url, data) => {
+    const req = Readable.from(data.body ? [JSON.stringify(data.body)] : []);
+    req.query = data.query || {};
+    let response;
+    const res = { setHeader() {}, end(value) { response = Buffer.isBuffer(value) ? value : JSON.parse(value); } };
+    await routes[`${method} ${url}`](req, res);
+    return { status: res.statusCode, body: response };
+  };
+  const loaded = await call('get', '/__caweb/scss', { query: { componentDir: component } });
+  assert.equal(loaded.status, 200);
+  const stale = await call('put', '/__caweb/scss', { body: { componentDir: component, source: '.a { color: blue; }', revision: 'stale' } });
+  assert.equal(stale.status, 409);
+  assert.match(fs.readFileSync(target, 'utf8'), /red/);
+  const invalid = await call('put', '/__caweb/scss', { body: { componentDir: component, source: '.a {', revision: loaded.body.revision } });
+  assert.notEqual(invalid.status, 200);
+  assert.match(fs.readFileSync(target, 'utf8'), /red/);
+  const nested = addRule('', '.card .title', [{ property: 'color', value: 'blue' }], 'caweb-card');
+  const previewed = await call('post', '/__caweb/scss/preview', { body: { componentDir: component, source: nested } });
+  assert.equal(previewed.status, 200);
+  assert.equal(previewed.body.stylesheet, path.relative(process.cwd(), fs.realpathSync(target)).split(path.sep).join('/'));
+  assert.match(previewed.body.css, /\.card \.title\s*\{\s*color: blue;/);
+  assert.match(fs.readFileSync(target, 'utf8'), /red/);
+  const saved = await call('put', '/__caweb/scss', { body: { componentDir: component, source: nested, revision: loaded.body.revision } });
+  assert.equal(saved.status, 200);
+  assert.equal(fs.readFileSync(target, 'utf8'), nested);
+  const outside = path.join(root, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'styles.scss'), '.outside {}');
+  fs.symlinkSync(outside, path.join(components, 'linked'));
+  const escaped = await call('get', '/__caweb/scss', { query: { componentDir: path.join(components, 'linked') } });
+  assert.equal(escaped.status, 403);
+  const image = path.join(component, 'image.png');
+  fs.writeFileSync(image, 'image');
+  const asset = await call('get', '/__caweb/scss/asset', { query: { file: image } });
+  assert.equal(asset.status, 200);
+  assert.equal(asset.body.toString(), 'image');
+  const outsideImage = path.join(outside, 'image.png');
+  fs.writeFileSync(outsideImage, 'outside');
+  const forbidden = await call('get', '/__caweb/scss/asset', { query: { file: outsideImage } });
+  assert.equal(forbidden.status, 403);
+});
+
+test('Storybook compiles independently loaded stylesheets with distinct preview tags', async (t) => {
+  const { webpackFinal } = await import('@caweb/storybook/preset');
+  const { root, target, entry } = fixture(t);
+  const rootDir = fs.realpathSync(root);
+  const result = await webpackFinal({ module: { rules: [] }, resolve: {} }, { rootDir });
+  const rule = result.module.rules.find((item) => typeof item.use === 'function');
+  const { default: webpack } = await import('webpack');
+  const script = path.join(root, 'preview.js');
+  fs.writeFileSync(script, "import './components/card/styles.scss';\nimport './index.scss';\n");
+  const output = path.join(root, 'build');
+  const compiler = webpack({
+    mode: 'development',
+    context: root,
+    entry: script,
+    devtool: false,
+    module: { rules: [rule] },
+    resolve: { modules: [path.resolve('node_modules')] },
+    resolveLoader: { modules: [] },
+    output: { path: output, filename: 'preview.js' },
+  });
+  t.after(() => new Promise((resolve, reject) => compiler.close((error) => error ? reject(error) : resolve())));
+  const stats = await new Promise((resolve, reject) => compiler.run((error, result) => error ? reject(error) : resolve(result)));
+  assert.equal(stats.hasErrors(), false, stats.toString({ all: false, errors: true, errorDetails: true }));
+  const bundle = fs.readFileSync(path.join(output, 'preview.js'), 'utf8');
+  for (const stylesheet of [target, entry]) {
+    const identity = path.relative(rootDir, fs.realpathSync(stylesheet)).split(path.sep).join('/');
+    assert.ok(bundle.includes(`"data-caweb-stylesheet":${JSON.stringify(identity)}`),
+      `Keep the correct preview tag for ${identity}`);
+  }
+});
+
+test('SCSS Builder sends unsaved previews with their stylesheet identity and resends on canvas readiness', async () => {
+  const { parseAsync } = await import('@babel/core');
+  const source = fs.readFileSync(new URL('../src/addons/scss-builder/index.jsx', import.meta.url), 'utf8');
+  const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
+  const panel = ast.program.body.find((node) => node.type === 'FunctionDeclaration' && node.id.name === 'ScssBuilderPanel');
+  const effect = panel.body.body.find((node) => node.type === 'ExpressionStatement' &&
+    node.expression.type === 'CallExpression' && node.expression.callee.name === 'useEffect' &&
+    source.slice(node.start, node.end).includes("request('/__caweb/scss/preview'"));
+  const handlers = new Map();
+  const events = [];
+  const channel = {
+    on(name, handler) { if (!handlers.has(name)) handlers.set(name, new Set()); handlers.get(name).add(handler); },
+    off(name, handler) { handlers.get(name)?.delete(handler); },
+    emit(name, payload) {
+      if (name === SCSS_PREVIEW_EVENT) events.push(payload);
+      handlers.get(name)?.forEach((handler) => handler(payload));
+    },
+  };
+  let timer;
+  let cleanup;
+  const requests = [];
+  const errors = [];
+  const preview = { css: '.card { color: blue; }', stylesheet: 'src/components/card/styles.scss' };
+  const dependencies = {
+    useEffect: (callback) => { cleanup = callback(); },
+    addons: { getChannel: () => channel }, owners: new Map(), owner: { current: 'owner' },
+    storyId: 'story', dirty: true, live: true, parsed: { error: '' },
+    source: '.card { color: blue; }', loadedDir: 'src/components/card',
+    config: { previewDelayMs: 0 }, setPreviewError: (error) => errors.push(error),
+    setTimeout: (callback) => { timer = callback; return 1; }, clearTimeout() {},
+    request: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return preview; },
+    SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT,
+  };
+  Function(...Object.keys(dependencies), source.slice(effect.start, effect.end))(...Object.values(dependencies));
+  assert.equal(events.length, 0);
+  await timer();
+  assert.deepEqual(requests, [{ url: '/__caweb/scss/preview', body: {
+    componentDir: 'src/components/card', source: '.card { color: blue; }',
+  } }]);
+  assert.deepEqual(events, [{ storyId: 'story', ownerId: 'owner', ...preview }]);
+  channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: 'story' });
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[1], events[0]);
+  cleanup();
+  channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: 'story' });
+  assert.equal(events.length, 2);
+  assert.deepEqual(errors, ['']);
+});
+
+test('live preview disables duplicate component styles, survives HMR, and restores media without clearing other owners', async () => {
+  const { transformAsync } = await import('@babel/core');
+  const React = await import('react');
+  const source = fs.readFileSync(new URL('../src/addons/scss-builder/livePreviewDecorator.jsx', import.meta.url), 'utf8')
+    .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+  const { code } = await transformAsync(source, {
+    babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  });
+  const handlers = new Map();
+  const channel = {
+    on(name, fn) { if (!handlers.has(name)) handlers.set(name, new Set()); handlers.get(name).add(fn); },
+    off(name, fn) { handlers.get(name)?.delete(fn); },
+    emit(name, value) {
+      if (name === SCSS_PREVIEW_CLEAR_EVENT && value.error) errors.push(value.error);
+      handlers.get(name)?.forEach((fn) => fn(value));
+    },
+  };
+  const errors = [];
+  const head = {
+    children: [],
+    append(node) {
+      this.children = this.children.filter((child) => child !== node);
+      this.children.push(node);
+    },
+    get lastElementChild() { return this.children.at(-1); },
+  };
+  const makeStyle = (attributes = {}) => ({
+    attributes: new Map(Object.entries(attributes)),
+    getAttribute(name) { return this.attributes.get(name) ?? null; },
+    hasAttribute(name) { return this.attributes.has(name); },
+    setAttribute(name, value) { this.attributes.set(name, value); },
+    removeAttribute(name) { this.attributes.delete(name); },
+    remove() { head.children = head.children.filter((node) => node !== this); this.removed = true; },
+  });
+  const original = makeStyle({ 'data-caweb-main-styles': 'true' });
+  const imported = makeStyle({ 'data-caweb-main-styles': 'true', media: 'screen' });
+  const component = makeStyle({ 'data-caweb-stylesheet': 'src/components/card/styles.scss' });
+  component.textContent = '.card { color: red; outline: 2px solid red; }';
+  const other = makeStyle({ 'data-caweb-stylesheet': 'src/components/panel/styles.scss' });
+  for (const node of [original, imported, component, other]) head.append(node);
+  const document = {
+    head,
+    querySelector() { return head.children.find((node) => node.hasAttribute('data-caweb-main-styles')); },
+    querySelectorAll() { return head.children.filter((node) =>
+      node.hasAttribute('data-caweb-main-styles') || node.hasAttribute('data-caweb-stylesheet')); },
+    createElement() { return makeStyle(); },
+  };
+  let observer;
+  let disconnected = false;
+  class MutationObserver {
+    constructor(callback) { observer = callback; }
+    observe(target, options) { assert.equal(target, head); assert.deepEqual(options, { childList: true }); }
+    disconnect() { disconnected = true; }
+  }
+  let cleanup;
+  const decorator = Function('React', 'addons', 'useEffect', 'document', 'MutationObserver', 'SCSS_PREVIEW_EVENT',
+    'SCSS_PREVIEW_CLEAR_EVENT', 'SCSS_PREVIEW_READY_EVENT', `${code}; return scssBuilderPreviewDecorator;`)(
+    React, { getChannel: () => channel }, (effect) => { cleanup = effect(); }, document, MutationObserver,
+    SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT);
+  decorator(() => null, { id: 'story' });
+  channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'story', ownerId: 'owner', css: '.card { color: blue; }',
+    stylesheet: 'src/components/card/styles.scss' });
+  const style = head.lastElementChild;
+  for (const node of [original, imported, component]) assert.equal(node.getAttribute('media'), 'not all');
+  assert.equal(other.getAttribute('media'), null);
+  assert.equal(style.textContent, '.card { color: blue; }');
+  assert.match(component.textContent, /outline:/);
+  channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'unrelated', ownerId: 'owner', css: '.unrelated {}',
+    stylesheet: 'src/components/card/styles.scss' });
+  assert.equal(style.textContent, '.card { color: blue; }');
+  const replacement = makeStyle({ 'data-caweb-stylesheet': 'src/components/card/styles.scss' });
+  head.append(replacement);
+  observer();
+  assert.equal(replacement.getAttribute('media'), 'not all');
+  assert.equal(head.lastElementChild, style);
+  channel.emit(SCSS_PREVIEW_CLEAR_EVENT, { storyId: 'story', ownerId: 'other' });
+  assert.equal(original.getAttribute('media'), 'not all');
+  channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'story', ownerId: 'second', css: '.second {}',
+    stylesheet: 'src/components/panel/styles.scss' });
+  assert.equal(component.getAttribute('media'), null);
+  assert.equal(replacement.getAttribute('media'), null);
+  assert.equal(other.getAttribute('media'), 'not all');
+  channel.emit(SCSS_PREVIEW_CLEAR_EVENT, { storyId: 'story', ownerId: 'owner' });
+  assert.equal(original.getAttribute('media'), 'not all');
+  channel.emit(SCSS_PREVIEW_CLEAR_EVENT, { storyId: 'story', ownerId: 'second' });
+  assert.equal(original.getAttribute('media'), null);
+  assert.equal(imported.getAttribute('media'), 'screen');
+  assert.equal(other.getAttribute('media'), null);
+  assert.equal(style.removed, true);
+  original.remove();
+  imported.remove();
+  channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'story', ownerId: 'owner', css: '.card {}',
+    stylesheet: 'src/components/card/styles.scss' });
+  assert.match(errors.at(-1), /main stylesheet.*Restart Storybook/);
+  assert.equal(component.getAttribute('media'), null);
+  cleanup();
+  assert.equal(disconnected, true);
+});

@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import { validateAttributeRequirements } from '@caweb/storybook/utils/attributeRequirements.js';
+import { buildSchema, validateAttributesFile } from '@caweb/storybook/schema';
+
+test('attribute requirements reject empty keys, labels, and descriptions', () => {
+  const valid = { label: 'Title', description: 'The card title.' };
+  assert.deepEqual(validateAttributeRequirements('title', valid), []);
+  assert.match(validateAttributeRequirements('  ', valid)[0], /key/);
+  assert.match(validateAttributeRequirements('attrs', valid)[0], /key/);
+  assert.match(validateAttributeRequirements('title', { name: 'Title', description: valid.description })[0], /label/);
+  assert.match(validateAttributeRequirements('title', { ...valid, description: ' \n ' })[0], /description/);
+});
+
+test('generated and checked-in schemas require nonblank keys, labels, and descriptions', () => {
+  const checkedIn = JSON.parse(fs.readFileSync(new URL('../schemas/attributes.schema.json', import.meta.url), 'utf8'));
+  for (const schema of [buildSchema(), checkedIn]) {
+    assert.deepEqual(schema.additionalProperties.required, ['label', 'description']);
+    for (const constraint of [
+      schema.propertyNames,
+      schema.additionalProperties.properties.label,
+      schema.additionalProperties.properties.description,
+    ]) {
+      assert.equal(constraint.minLength, 1);
+      assert.equal(new RegExp(constraint.pattern).test(' \t'), false);
+      assert.equal(new RegExp(constraint.pattern).test('valid'), true);
+    }
+    assert.equal(schema.properties.attrs.type, 'object');
+  }
+});
+
+test('schema generation validation reports missing fields and allows root attrs', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-attribute-schema-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'attributes.json');
+  fs.writeFileSync(file, JSON.stringify({
+    attrs: { id: 'card' },
+    ' ': { label: 'Title', description: 'Title text' },
+    missing: { name: 'Name only' },
+    valid: { label: 'Valid', description: 'Valid description' },
+  }));
+  const errors = validateAttributesFile(file);
+  assert.equal(errors.length, 3);
+  assert.ok(errors.some((error) => error.includes('attribute key')));
+  assert.ok(errors.some((error) => error.includes('label')));
+  assert.ok(errors.some((error) => error.includes('description')));
+  fs.writeFileSync(file, JSON.stringify({ attrs: { id: 'card' }, title: { label: 'Title', description: 'Title text' } }));
+  assert.deepEqual(validateAttributesFile(file), []);
+});
+
+test('attribute builder marks all three inputs as required', async () => {
+  const { parseAsync, transformAsync } = await import('@babel/core');
+  const React = await import('react');
+  const source = fs.readFileSync(new URL('../src/addons/attribute-builder/sections.jsx', import.meta.url), 'utf8');
+  const config = JSON.parse(fs.readFileSync(new URL('../src/addons/attribute-builder/builder.json', import.meta.url), 'utf8'));
+  const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
+  const field = ast.program.body.find((node) => node.type === 'FunctionDeclaration' && node.id.name === 'renderField');
+  const headingDeclaration = ast.program.body.find((node) => node.type === 'FunctionDeclaration' && node.id.name === 'FieldHeading');
+  const { code: headingCode } = await transformAsync(source.slice(headingDeclaration.start, headingDeclaration.end), {
+    babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  });
+  const FieldHeading = Function('React', 'fieldMeta', `${headingCode}; return FieldHeading;`)(
+    React, (name) => config.fields[name]);
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { code } = await transformAsync(source.slice(field.start, field.end), {
+    babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  });
+  const renderField = Function('React', 'fieldMeta', 'FieldHeading', 'fieldStyle', 'inputStyle', `${code}; return renderField;`)(
+    React, (name) => config.fields[name], FieldHeading, {}, {});
+  const form = { key: '', label: '', description: '' };
+  for (const name of Object.keys(form)) {
+    const element = renderField(name, form, () => {});
+    const [heading, input] = React.Children.toArray(element.props.children);
+    assert.equal(heading.props.suffix, ' (required)');
+    assert.equal(heading.props.required, true);
+    const markup = renderToStaticMarkup(heading);
+    assert.match(markup, new RegExp(`<span><span aria-hidden="true" style="color:#b42318">\\*</span>\u00a0${config.fields[name].label}`));
+    assert.equal(input.props.required, true);
+    if (name === 'key') assert.equal(input.props.placeholder, config.fields.key.placeholder);
+    if (name !== 'description') {
+      const pattern = new RegExp(`^(?:${input.props.pattern})$`);
+      assert.equal(pattern.test('  '), false);
+      assert.equal(pattern.test('Title'), true);
+    }
+  }
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(FieldHeading, { name: 'type' })), /aria-hidden="true"/);
+});
+
+test('middleware rejects invalid definitions and leaves root attrs editable', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-attribute-api-')));
+  const previous = process.cwd();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'src/components/card');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'attributes.json'), '{}');
+  try {
+    process.chdir(root);
+    const { registerAttributesMiddleware } = await import(`@caweb/storybook/utils/attributesApi.js?test=${Date.now()}`);
+    const routes = {};
+    const router = Object.fromEntries(['get', 'post', 'put', 'delete'].map((method) =>
+      [method, (url, handler) => { routes[`${method} ${url}`] = handler; }]));
+    registerAttributesMiddleware(router);
+    const request = async (method, body) => {
+      const req = Readable.from([JSON.stringify({ componentDir: dir, ...body })]);
+      let payload;
+      const res = { setHeader() {}, end(value) { payload = JSON.parse(value); } };
+      await routes[`${method} /__caweb/attributes`](req, res);
+      return { status: res.statusCode, payload };
+    };
+    const post = (body) => request('post', body);
+    for (const body of [
+      { key: ' ', definition: { label: 'Title', description: 'Text' } },
+      { key: 'title', definition: { name: 'Title', description: 'Text' } },
+      { key: 'title', definition: { label: 'Title', description: ' ' } },
+    ]) assert.equal((await post(body)).status, 400);
+    assert.equal(fs.readFileSync(path.join(dir, 'attributes.json'), 'utf8'), '{}');
+    assert.equal((await post({ rootAttrs: { id: 'card' } })).status, 200);
+    assert.equal((await post({ key: 'title', definition: { label: 'Title', description: 'Title text', priority: 12 }, defaultValue: '' })).status, 200);
+    for (const [key, priority] of [['2', 8], ['1', 99]]) {
+      assert.equal((await post({ key, definition: { label: key, description: 'Numeric key', priority }, defaultValue: '' })).status, 200);
+    }
+    const moved = await request('put', { order: ['2', '1', 'title'] });
+    assert.equal(moved.status, 200);
+    assert.deepEqual(moved.payload.order, ['2', '1', 'title']);
+    assert.equal(moved.payload.attributes['2'].priority, 8);
+    assert.equal(moved.payload.attributes['1'].priority, 99);
+    assert.equal(moved.payload.attributes.title.priority, 12);
+    const updated = await post({
+      key: '2', previousKey: '2',
+      definition: { label: 'Updated', description: 'Text with \\"quotes\\", brackets [] and braces {}', priority: 8 },
+      defaultValue: { text: 'a, b' },
+    });
+    assert.deepEqual(updated.payload.order, ['2', '1', 'title']);
+    assert.equal(updated.payload.attributes['1'].priority, 99);
+    const quoted = await post({
+      key: 'quoted"key', definition: { label: 'Quoted', description: 'Quoted key', priority: 4 }, defaultValue: '',
+    });
+    assert.deepEqual(quoted.payload.order, ['2', '1', 'title', 'quoted"key']);
+    const automatic = await post({
+      key: 'automatic', definition: { label: 'Automatic', description: 'Default priority' }, defaultValue: '',
+    });
+    assert.equal(automatic.payload.attributes.automatic.priority, 5);
+    let loaded;
+    routes['get /__caweb/attributes'](
+      { url: `/__caweb/attributes?componentDir=${encodeURIComponent(dir)}` },
+      { setHeader() {}, end(value) { loaded = JSON.parse(value); } }
+    );
+    assert.deepEqual(loaded.order, ['2', '1', 'title', 'quoted"key', 'automatic']);
+    assert.equal((await post({ key: 'title', definition: { label: 'Other', description: 'Duplicate' }, defaultValue: '' })).status, 409);
+    const renamed = await post({
+      key: '3', previousKey: '1',
+      definition: { label: 'Renamed', description: 'Numeric key', priority: 99 }, defaultValue: '',
+    });
+    assert.deepEqual(renamed.payload.order, ['2', '3', 'title', 'quoted"key', 'automatic']);
+    const reversed = await request('put', { order: ['3', '2', 'title', 'quoted"key'] });
+    assert.equal(reversed.payload.attributes['3'].priority, 99);
+    assert.equal(reversed.payload.attributes['2'].priority, 8);
+    const deleted = await request('delete', { key: 'title' });
+    assert.deepEqual(deleted.payload.order, ['3', '2', 'quoted"key', 'automatic']);
+    assert.equal(deleted.payload.attributes['2'].priority, 8);
+    assert.equal(deleted.payload.attributes['3'].priority, 99);
+    assert.equal(deleted.payload.attributes.automatic.priority, 5);
+  } finally {
+    process.chdir(previous);
+  }
+});

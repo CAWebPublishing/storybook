@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+import { transform } from 'esbuild';
+import { addons, managerEntries, managerHead, previewAnnotations } from '@caweb/storybook';
+import { createMiddleware } from '@caweb/storybook/middleware';
+import { buildSchema } from '@caweb/storybook/schema';
+import { loadPreset, loadAllPresets } from 'storybook/internal/common';
+import { createConfigBridge, createMainConfig } from '@caweb/storybook/config';
+import HtmlInclude from '@caweb/storybook/components/HtmlInclude';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+const require = createRequire(import.meta.url);
+
+test('the public HtmlInclude export renders trusted partials with default and semantic wrappers', () => {
+  const html = '<strong>Included markup</strong>';
+  assert.equal(renderToStaticMarkup(createElement(HtmlInclude, { html })), `<div>${html}</div>`);
+  assert.equal(renderToStaticMarkup(createElement(HtmlInclude, {
+    html, as: 'header', className: 'global-header',
+  })), `<header class="global-header">${html}</header>`);
+});
+
+test('Storybook discovers the preset and loads its docs and compiler addons', async (t) => {
+  const rootDir = fixture(t);
+  const loaded = await loadPreset({
+    name: require.resolve('@caweb/storybook/preset'),
+    options: { rootDir },
+  }, 0, { configDir: rootDir, configType: 'DEVELOPMENT', isCritical: true });
+  const names = loaded.map(({ name }) => name);
+  assert.ok(names.includes(require.resolve('@storybook/addon-docs/preset')));
+  assert.ok(names.includes(require.resolve('@storybook/addon-webpack5-compiler-swc/preset')));
+  const disabled = await loadPreset({
+    name: require.resolve('@caweb/storybook/preset'),
+    options: { rootDir, docs: false, compiler: false },
+  }, 0, { configDir: rootDir, isCritical: true });
+  assert.equal(disabled.length, 1);
+});
+
+function fixture(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-storybook-test-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function component(root, title) {
+  const directory = path.join(root, 'components/demo');
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'attributes.json'), JSON.stringify({
+    title: { label: title, description: 'Heading', type: 'string', control: 'text' },
+  }));
+}
+
+function router() {
+  const routes = new Map();
+  return {
+    routes,
+    get(route, handler) { routes.set(`GET ${route}`, handler); },
+    post(route, handler) { routes.set(`POST ${route}`, handler); },
+    put(route, handler) { routes.set(`PUT ${route}`, handler); },
+    delete(route, handler) { routes.set(`DELETE ${route}`, handler); },
+  };
+}
+
+function call(router, route, url) {
+  const result = {};
+  router.routes.get(route)({ url }, {
+    set statusCode(value) { result.status = value; },
+    setHeader() {},
+    end(body) { result.body = JSON.parse(body); },
+  });
+  return result;
+}
+
+test('the preset exposes compiled browser entries and omits filesystem builders from static builds', async () => {
+  assert.ok(addons().every((entry) => fs.existsSync(entry)));
+  const development = managerEntries();
+  const production = managerEntries([], { configType: 'PRODUCTION' });
+  assert.equal(production.length, 2);
+  assert.ok(production.every((entry) => !/(attribute|element|scss)-builder/.test(entry)));
+  for (const entry of [...development, ...previewAnnotations()]) {
+    const code = fs.readFileSync(entry, 'utf8');
+    assert.doesNotMatch(code, /@src\/|node:fs|semantics\/header/);
+    await transform(code, { loader: 'js' });
+  }
+  assert.equal(managerEntries([], { builders: { attributes: false, elements: false, scss: false, split: false } }).length, 1);
+  assert.match(managerHead('', {
+    rootDir: process.cwd(), roots: ['components'], defaultDirs: { attributes: 'components/demo' },
+  }), /"roots":\["components"\]/);
+});
+
+test('middleware handles multiple consumer roots and schema generation without project scripts', (t) => {
+  const first = fixture(t);
+  const second = fixture(t);
+  component(first, 'First');
+  component(second, 'Second');
+  const schemaFile = require.resolve('@caweb/storybook/schemas/attributes.schema.json');
+  const canonical = fs.readFileSync(schemaFile, 'utf8');
+  assert.deepEqual(JSON.parse(canonical), buildSchema());
+  for (const [rootDir, label] of [[first, 'First'], [second, 'Second']]) {
+    const app = router();
+    createMiddleware({ rootDir, roots: ['components'], storyRoots: [], builders: { scss: false } })(app);
+    const loaded = call(app, 'GET /__caweb/attributes', '/__caweb/attributes?componentDir=components/demo');
+    assert.equal(loaded.status, 200);
+    assert.equal(loaded.body.attributes.title.label, label);
+    const rejected = call(app, 'GET /__caweb/attributes', '/__caweb/attributes?componentDir=../outside');
+    assert.equal(rejected.status, 403);
+    const generated = call(app, 'POST /__caweb/schema', '/__caweb/schema');
+    assert.equal(generated.status, 200);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(rootDir, 'schemas/attributes.schema.json'), 'utf8')), buildSchema());
+  }
+  assert.equal(fs.readFileSync(schemaFile, 'utf8'), canonical);
+  assert.throws(() => createMiddleware({ rootDir: first, roots: ['../outside'] }), /escapes rootDir/);
+  assert.throws(() => createMiddleware({ rootDir: path.join(first, 'node_modules/package') }), /consuming project/);
+});
+
+test('the schema CLI reports validation failures and supports a custom project layout', (t) => {
+  const root = fixture(t);
+  component(root, 'Title');
+  const cli = path.resolve(import.meta.dirname, '../build/schema/cli.js');
+  const args = [cli, '--root-dir', root, '--roots', 'components', '--schema-path', 'schemas/custom.json'];
+  const generated = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  assert.equal(generated.status, 0, generated.stderr);
+  assert.ok(fs.existsSync(path.join(root, 'schemas/custom.json')));
+  const checked = spawnSync(process.execPath, [...args, '--check'], { encoding: 'utf8' });
+  assert.equal(checked.status, 0, checked.stderr);
+  fs.writeFileSync(path.join(root, 'components/demo/attributes.json'), '{"title":{}}');
+  const invalid = spawnSync(process.execPath, [...args, '--check'], { encoding: 'utf8' });
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /label|description/);
+});
+
+test('root adapters preserve hooks, preview references, portable paths, and shared middleware options', async (t) => {
+  for (const label of ['First', 'Second']) {
+    const rootDir = fixture(t);
+    component(rootDir, label);
+    fs.writeFileSync(path.join(rootDir, 'package.json'), '{"type":"module"}');
+    fs.writeFileSync(path.join(rootDir, 'preview.js'),
+      'if (typeof window === "undefined") throw new Error("Preview must not execute in Node");\nexport default {};');
+    fs.writeFileSync(path.join(rootDir, 'extra-preset.js'), 'export const bridgeAddon = (_, options) => options.label;');
+    fs.writeFileSync(path.join(rootDir, 'storybook.config.js'), `export default {
+      main: {
+        addons: [{ name: './extra-preset.js', options: { label: ${JSON.stringify(label)} } }],
+        stories: ['./frontend/**/*.stories.jsx', { directory: './frontend', files: '*.stories.jsx', titlePrefix: 'Demo' }],
+        staticDirs: ['./public', { from: './public', to: '/assets' }],
+        webpackFinal(config) { return { ...config, projectHook: ${JSON.stringify(label)} }; },
+        extraAnnotations: [${JSON.stringify(path.join(rootDir, 'preview.js'))}],
+        previewAnnotations(existing) { return [...existing, ...this.extraAnnotations]; },
+      },
+      caweb: { roots: ['components'], storyRoots: ['frontend'], docs: false, compiler: false, builders: { scss: false } },
+      preview: './preview.js',
+    };`);
+    const bridge = createConfigBridge(path.join(rootDir, 'storybook.config.js'));
+    t.after(bridge.cleanup);
+    const presets = await loadAllPresets({ configDir: bridge.directory, configType: 'DEVELOPMENT', isCritical: true });
+    assert.deepEqual(await presets.apply('stories', []), [
+      '../frontend/**/*.stories.jsx', { directory: '../frontend', files: '*.stories.jsx', titlePrefix: 'Demo' },
+    ]);
+    assert.deepEqual(await presets.apply('staticDirs', []), ['../public', { from: '../public', to: '/assets' }]);
+    const previews = await presets.apply('previewAnnotations', []);
+    assert.equal(previews.filter((entry) => entry === path.join(rootDir, 'preview.js')).length, 1);
+    assert.ok(previews.some((entry) => entry === require.resolve('@caweb/storybook/preview')));
+    assert.equal(await presets.apply('bridgeAddon'), label);
+    const built = await presets.apply('webpackFinal', { module: { rules: [] }, resolve: {} });
+    assert.equal(built.projectHook, label);
+    const middleware = (await import(pathToFileURL(path.join(bridge.directory, 'middleware.js')).href)).default;
+    const app = router();
+    middleware(app);
+    assert.equal(call(app, 'GET /__caweb/attributes', '/__caweb/attributes?componentDir=components/demo').body.attributes.title.label, label);
+    assert.ok(!app.routes.has('GET /__caweb/scss'));
+    bridge.cleanup();
+    assert.ok(!fs.existsSync(bridge.directory));
+  }
+});
+
+test('generated ESM adapters support CommonJS projects and preserve Storybook lock bytes', async (t) => {
+  const rootDir = fixture(t);
+  fs.writeFileSync(path.join(rootDir, 'package.json'), '{"type":"commonjs"}');
+  fs.writeFileSync(path.join(rootDir, 'storybook.config.js'), 'module.exports = { main: { stories: ["./stories/*.js"] } };');
+  const lock = path.join(rootDir, 'storybook.lock');
+  fs.writeFileSync(lock, 'Original Storybook record\n');
+  const modified = fs.statSync(lock).mtimeMs;
+  const bridge = createConfigBridge(path.join(rootDir, 'storybook.config.js'));
+  t.after(bridge.cleanup);
+  const main = (await import(pathToFileURL(path.join(bridge.directory, 'main.js')).href)).default;
+  assert.deepEqual(main.stories, ['../stories/*.js']);
+  bridge.cleanup();
+  assert.equal(fs.readFileSync(lock, 'utf8'), 'Original Storybook record\n');
+  assert.equal(fs.statSync(lock).mtimeMs, modified);
+  const updated = createConfigBridge(path.join(rootDir, 'storybook.config.js'));
+  t.after(updated.cleanup);
+  fs.writeFileSync(path.join(updated.directory, 'storybook.lock'), 'Updated by Storybook\n');
+  updated.cleanup();
+  assert.equal(fs.readFileSync(lock, 'utf8'), 'Updated by Storybook\n');
+});
+
+test('invalid root settings report errors instead of silently using native configuration', (t) => {
+  const rootDir = fixture(t);
+  const context = { rootDir, configDir: path.join(rootDir, '.generated') };
+  for (const config of [null, { main: { stories: 'invalid' } }, { preview: {} },
+    { caweb: { roots: ['../outside'] } }, { caweb: { builders: { scss: 'false' } } },
+    { caweb: { docs: 'false' } },
+    { main: { addons: ['@caweb/storybook'] } }]) {
+    assert.throws(() => createMainConfig(config, context));
+  }
+  assert.throws(() => createConfigBridge(path.join(rootDir, 'missing.js')), /ENOENT/);
+  assert.deepEqual(fs.readdirSync(rootDir), []);
+});

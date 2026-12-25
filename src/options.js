@@ -1,0 +1,38 @@
+import path from 'node:path';
+
+const inside = (parent, child) => {
+  const relative = path.relative(parent, child);
+  return relative === '' || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+};
+
+export function resolveProjectOptions(options = {}) {
+  const rootDir = path.resolve(options.rootDir ?? process.cwd());
+  if (rootDir.split(path.sep).includes('node_modules')) {
+    throw new Error('rootDir must be a consuming project, not an installed package.');
+  }
+  const resolve = (value) => {
+    const target = path.resolve(rootDir, value);
+    if (!inside(rootDir, target)) throw new Error(`Project path escapes rootDir: ${value}`);
+    return target;
+  };
+  const roots = options.roots ?? ['src/components', 'src/semantics'];
+  const storyRoots = options.storyRoots ?? ['src', 'storybook-pages'];
+  if (!Array.isArray(roots) || !roots.length || !roots.every((root) => typeof root === 'string')) {
+    throw new Error('roots must be a nonempty array of project directories.');
+  }
+  if (!Array.isArray(storyRoots) || !storyRoots.every((root) => typeof root === 'string')) {
+    throw new Error('storyRoots must be an array of project directories.');
+  }
+  const srcDir = resolve(options.srcDir ?? 'src');
+  return {
+    rootDir,
+    srcDir,
+    roots: roots.map(resolve),
+    storyRoots: storyRoots.map(resolve),
+    entry: resolve(options.entry ?? path.join(srcDir, 'styles/index.scss')),
+    schemaPath: resolve(options.schemaPath ?? 'schemas/attributes.schema.json'),
+    loadPaths: [path.join(srcDir, 'styles'), path.join(rootDir, 'node_modules'),
+      ...(options.loadPaths ?? []).map(resolve)],
+    assetRoots: [srcDir, path.join(rootDir, 'node_modules')],
+  };
+}

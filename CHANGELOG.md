@@ -1,0 +1,29 @@
+# Changelog
+
+Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Changed
+- Update the package description for the initial repository release.
+- Use the published Webpack 3 package for development instead of a local tarball.
+- Ignore generated Storybook output, logs, local overrides, and editor files while keeping tests and GitHub configuration trackable.
+- Set the initial release version to 1.0.0.
+- Place compiled tooling and browser entries in `build/` instead of `dist/`.
+
+### Added
+- Add a GitHub Actions workflow to build and test changes, publish on pushes to main, and create GitHub releases.
+- Add repository Copilot instructions for testing, changelogs, builds, and commits.
+- Package-owned regression coverage for builders, classname editing/rules, panel splitting, SCSS previews, attributes/schema, story args, and story cleanup, migrated from design-system tests.
+- Precompiled reusable `HtmlInclude` component exported through `@caweb/storybook/components/HtmlInclude`.
+- Root configuration bridge with portable story/static paths, shared middleware options, referenced browser preview annotations, and preserved Storybook lock state.
+- Reusable Storybook preset and precompiled manager/preview entries.
+- Configurable consumer-root middleware for attribute, element, and SCSS builders.
+- Canonical metadata schema, shared validators, and configurable schema CLI.
+- Explicit Webpack 3, Storybook, renderer, and React peer requirements.
+- Static-build gating for filesystem-editing panels and package consumption tests.
+
+## [0.1.0] - 2026-12-23
+
+### Added
+- Baseline metadata for the extracted Storybook tooling package.
