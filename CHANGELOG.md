@@ -6,8 +6,10 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Preserve the `caweb-schema` executable when publishing from a clean checkout and build before the npm publish step.
+- Avoid npm's executable path normalization warning during publication.
 
 ### Changed
+- Bump the package version to 1.0.1.
 - Commit generated `build/` output so fresh checkouts can use compiled exports without building.
 - Update the package description for the initial repository release.
 - Use the published Webpack 3 package for development instead of a local tarball.

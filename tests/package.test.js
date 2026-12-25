@@ -61,6 +61,12 @@ test('a clean package retains the schema executable after its prepack build', (t
   });
   assert.ifError(packed.error);
   assert.equal(packed.status, 0, packed.stderr);
+  const published = spawnSync('npm', ['publish', '--dry-run', '--ignore-scripts', '--offline', '--json'], {
+    cwd: project, encoding: 'utf8', timeout: 120_000,
+  });
+  assert.ifError(published.error);
+  assert.equal(published.status, 0, published.stderr);
+  assert.doesNotMatch(published.stderr, /"bin\[caweb-schema\]".*invalid and removed/);
   const filesIn = (root) => fs.readdirSync(root, { recursive: true })
     .filter((name) => fs.statSync(path.join(root, name)).isFile()).sort();
   const generated = path.join(project, 'build');
@@ -80,7 +86,7 @@ test('a clean package retains the schema executable after its prepack build', (t
   assert.equal(extract.status, 0, extract.stderr);
   const packageDir = path.join(project, 'package');
   const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'));
-  assert.equal(manifest.bin['caweb-schema'], './bin/caweb-schema.js');
+  assert.equal(manifest.bin['caweb-schema'], 'bin/caweb-schema.js');
   const consumer = path.join(project, 'consumer');
   component(consumer, 'Title');
   const executable = path.join(packageDir, manifest.bin['caweb-schema']);
