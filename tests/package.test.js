@@ -54,6 +54,10 @@ test('a clean package retains the schema executable after its prepack build', (t
   for (const entry of ['package.json', 'bin', 'scripts', 'src']) {
     fs.cpSync(path.join(source, entry), path.join(project, entry), { recursive: true });
   }
+  const packageJson = path.join(project, 'package.json');
+  const packageManifest = JSON.parse(fs.readFileSync(packageJson, 'utf8'));
+  packageManifest.version = `0.0.0-test.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(packageJson, `${JSON.stringify(packageManifest, null, 2)}\n`);
   fs.symlinkSync(path.join(source, 'node_modules'), path.join(project, 'node_modules'),
     process.platform === 'win32' ? 'junction' : 'dir');
   const packed = spawnSync('npm', ['pack', '--json', '--pack-destination', project], {
@@ -61,7 +65,9 @@ test('a clean package retains the schema executable after its prepack build', (t
   });
   assert.ifError(packed.error);
   assert.equal(packed.status, 0, packed.stderr);
-  const published = spawnSync('npm', ['publish', '--dry-run', '--ignore-scripts', '--offline', '--json'], {
+  const published = spawnSync('npm', [
+    'publish', '--dry-run', '--ignore-scripts', '--offline', '--json', '--tag', 'test',
+  ], {
     cwd: project, encoding: 'utf8', timeout: 120_000,
   });
   assert.ifError(published.error);
