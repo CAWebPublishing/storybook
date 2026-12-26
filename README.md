@@ -192,11 +192,14 @@ Release for a manually published version; rerunning the publish job for that
 same version will fail because npm does not permit republishing it.
 
 GitHub Actions installs dependencies, builds, and tests pull requests and pushes
-to `main`. After tests pass on `main`, it publishes to npm and creates a GitHub
-Release for that commit. Prerelease versions use the npm `beta` tag and are
-marked as GitHub prereleases; stable versions use `latest`. Publishing requires
-npm trusted publishing configured for the `publish.yml` workflow.
+to `main`. After tests pass on `main`, it publishes to npm, creates a GitHub
+Release, then creates a version-named branch for that commit in a separate job.
+Existing version branches are left unchanged. Prerelease versions use the npm
+`beta` tag and are marked as GitHub prereleases; stable versions use `latest`.
+Publishing requires npm trusted publishing configured for the `publish.yml`
+workflow.
 
 Each publish requires a new package version; npm rejects versions that already
 exist. If npm publishing succeeds but GitHub Release creation fails, rerun the
-failed release job rather than publishing the version again.
+failed release job rather than publishing the version again. If version-branch
+creation fails after the release succeeds, rerun only the version-branch job.

@@ -4,6 +4,16 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Create a version-named branch after publishing, without changing an existing
+  branch.
+
+### Fixed
+- Run version-branch creation separately so it can be retried if GitHub Release
+  creation succeeds but branch creation fails.
+
+## [1.0.1] - 2026-12-25
+
 ### Fixed
 - Preserve the `caweb-schema` executable when publishing from a clean checkout and build before the npm publish step.
 - Avoid npm's executable path normalization warning during publication.
