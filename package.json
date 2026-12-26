@@ -1,6 +1,6 @@
 {
   "name": "@caweb/storybook",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Reusable Storybook tooling for CAWeb projects, including visual builders, metadata schemas, and development middleware.",
   "type": "module",
   "main": "./build/preset.js",
