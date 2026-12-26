@@ -5,10 +5,38 @@ import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT 
 export function scssBuilderPreviewDecorator(Story, context) {
   useEffect(() => {
     const channel = addons.getChannel();
+    const options = globalThis.__CAWEB_STORYBOOK_OPTIONS__ ?? {};
     let style;
     const originals = new Map();
     let stylesheet;
     let owner;
+
+    const viteStylesheet = (node) => {
+      const id = node.getAttribute('data-vite-dev-id');
+      if (!id) return null;
+      let pathname = id.split(/[?#]/, 1)[0];
+      try {
+        pathname = new URL(pathname, window.location.href).pathname;
+      } catch {
+        // Vite module IDs can also be filesystem paths rather than URLs.
+      }
+      try {
+        return decodeURIComponent(pathname).replace(/\\/g, '/');
+      } catch {
+        return pathname.replace(/\\/g, '/');
+      }
+    };
+    const matchesStylesheet = (node, target) => {
+      const marked = node.getAttribute('data-caweb-stylesheet');
+      if (marked) return marked === target;
+      const loaded = viteStylesheet(node);
+      const normalized = target.replace(/\\/g, '/').replace(/^\/+/, '');
+      return loaded === `/${normalized}` || loaded?.endsWith(`/${normalized}`);
+    };
+    const isMainStylesheet = (node) => node.hasAttribute('data-caweb-main-styles') ||
+      options.entry && matchesStylesheet(node, options.entry);
+    const trackedStylesheets = () =>
+      document.querySelectorAll('style[data-caweb-main-styles], style[data-caweb-stylesheet], style[data-vite-dev-id]');
 
     const restoreOriginals = () => {
       for (const [original, media] of originals) {
@@ -19,9 +47,8 @@ export function scssBuilderPreviewDecorator(Story, context) {
     };
     const applyStyles = () => {
       if (!style) return;
-      for (const original of document.querySelectorAll('style[data-caweb-main-styles], style[data-caweb-stylesheet]')) {
-        if (!original.hasAttribute('data-caweb-main-styles') &&
-            original.getAttribute('data-caweb-stylesheet') !== stylesheet) continue;
+      for (const original of trackedStylesheets()) {
+        if (!isMainStylesheet(original) && !matchesStylesheet(original, stylesheet)) continue;
         if (!originals.has(original)) originals.set(original, original.getAttribute('media'));
         original.setAttribute('media', 'not all');
       }
@@ -39,7 +66,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
     const show = (payload) => {
       if (payload?.storyId !== context.id || typeof payload.css !== 'string') return;
       if (typeof payload.stylesheet !== 'string' || !payload.stylesheet ||
-          !document.querySelector('style[data-caweb-main-styles]')) {
+          ![...trackedStylesheets()].some(isMainStylesheet)) {
         channel.emit(SCSS_PREVIEW_CLEAR_EVENT, {
           storyId: context.id,
           error: 'The SCSS preview target or main stylesheet was not found. Restart Storybook.',

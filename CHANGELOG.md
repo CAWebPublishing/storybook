@@ -4,7 +4,15 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-26
+
 ### Changed
+- Allow the locked `@parcel/watcher`, `esbuild`, and `fsevents` install scripts
+  for npm 12 and document the approval policy.
+- Replace the esbuild package build script with a package-owned Webpack config.
+- Migrate the consumer Storybook framework from Webpack to Vite and retain
+  SCSS live-preview stylesheet targeting, HTML includes, and Markdown imports.
+- Update Storybook framework and docs peers to 11.0.8.
 - Create a version-named branch after publishing, without changing an existing
   branch.
 

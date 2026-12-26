@@ -5,20 +5,30 @@ preview decorators, development middleware, and component metadata schemas.
 
 ## Compatibility and dependencies
 
-The initial supported stack is Storybook 11.0.x, React 18/19, and Webpack 5.
-Storybook, its React/Webpack renderer, React/ReactDOM, Webpack, and
-`@caweb/webpack` 3.x are peers. React and Storybook are external to the compiled
-browser entries; this package does not bundle a second copy.
+The initial supported stack is Storybook 11.0.x, React 18/19, and Vite 6.3 or
+newer. Storybook, its React/Vite framework, React/ReactDOM, and Vite are peers.
+React and Storybook are external to the compiled browser entries; this package
+does not bundle a second copy.
 
 The package does not depend on `@caweb/design-system`, Bootstrap, or any project's
 components, stories, header/footer, scripts, or styles.
 
 ```bash
-npm install --save-dev @caweb/storybook @caweb/webpack webpack webpack-cli \
-  storybook@11.0.7 @storybook/react-webpack5@11.0.7
+npm install --save-dev @caweb/storybook vite \
+  storybook@11.0.8 @storybook/react-vite@11.0.8
 ```
 
 React/ReactDOM must also be installed by the consuming project.
+
+### npm 12 install scripts
+
+npm 12 blocks dependency install scripts unless the project explicitly allows
+them. This repository allows the locked versions of `@parcel/watcher`,
+`esbuild`, and `fsevents` in `package.json`; review those entries when updating
+dependencies. The allowlist does not carry over to projects consuming this
+package. If npm blocks a dependency script there, inspect it with
+`npm install-scripts ls` and approve only the package and version you intend to
+run.
 
 ## Consumer configuration
 
@@ -27,7 +37,7 @@ With `@caweb/cli`, keep a root `storybook.config.js`:
 ```js
 export default {
   main: {
-    framework: '@storybook/react-webpack5',
+    framework: '@storybook/react-vite',
     stories: ['./src/**/*.stories.@(js|jsx|ts|tsx)'],
     staticDirs: ['./public'],
   },
@@ -38,7 +48,10 @@ export default {
 ```
 
 The preset registers compiled manager entries and preview annotations, adds the
-docs/SWC addons, and applies the shared Webpack rules and stylesheet identities.
+docs addon, and applies shared source aliases, Sass load paths, HTML include
+processing, and Markdown source imports through Vite. Vite's development
+stylesheet identities keep SCSS live previews scoped to the main and selected
+component stylesheets.
 Stories and static directories remain the consumer's responsibility. The bridge
 adds the preset automatically, so do not also register it in `main.addons`.
 Additional addons and main hooks remain supported. Story globs (including
@@ -98,11 +111,13 @@ by the root config's location.
 | `loadPaths` | Additional project-relative Sass search paths. |
 | `builders` | `{ attributes: true, elements: true, scss: true, split: true }` |
 | `defaultDirs` | Optional manager defaults such as `{ attributes: 'src/components/example', scss: 'src/components/example' }`. |
-| `docs`, `compiler` | `true`; set either to `false` to omit its addon. |
+| `docs` | `true`; set to `false` to omit the docs addon. |
 
 Paths cannot escape `rootDir`, and an installed `node_modules` directory cannot
 be used as the consumer root. Disable `scss` when a project does not use the
-configured main Sass entry.
+configured main Sass entry. Customize the consumer's Vite setup with the
+`main.viteFinal` hook; `caweb.compiler` from the former Webpack integration is
+no longer supported.
 
 ## Preview and utility exports
 
@@ -180,8 +195,9 @@ addition to package integration tests. Source-level harnesses load this project'
 `src/` directly; public-API tests use compiled exports. Consumer-specific schema,
 stylesheet, validation callback, and Divi checks stay in the consuming project.
 
-`prepack` compiles the browser/Node entries and canonical schema. Development and
-peer dependencies use the published `@caweb/webpack` 3.x package.
+`prepack` compiles the browser/Node entries and canonical schema with the
+package-owned `webpack.config.js`. This package build is separate from the
+consumer's Vite-based Storybook framework.
 
 For the first publication, if the package does not yet have a trusted publisher,
 use an npm account authorized to publish to the `@caweb` scope and run

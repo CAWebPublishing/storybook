@@ -1,16 +1,1 @@
-import { resolveProjectOptions } from "./options.js";
-import { registerAttributesMiddleware } from "./utils/attributesApi.js";
-import { registerElementsMiddleware } from "./utils/elementsApi.js";
-import { registerScssMiddleware } from "./utils/scssApi.js";
-function createMiddleware(options = {}) {
-  const paths = resolveProjectOptions(options);
-  const builders = { attributes: true, elements: true, scss: true, ...options.builders };
-  return (router) => {
-    if (builders.attributes) registerAttributesMiddleware(router, paths);
-    if (builders.elements) registerElementsMiddleware(router, paths);
-    if (builders.scss) registerScssMiddleware(router, paths);
-  };
-}
-export {
-  createMiddleware
-};
+import{resolveProjectOptions as e}from"./options.js";import{registerAttributesMiddleware as t}from"./utils/attributesApi.js";import{registerElementsMiddleware as r}from"./utils/elementsApi.js";import{registerScssMiddleware as s}from"./utils/scssApi.js";export function createMiddleware(i={}){let o=e(i),l={attributes:!0,elements:!0,scss:!0,...i.builders};return e=>{l.attributes&&t(e,o),l.elements&&r(e,o),l.scss&&s(e,o)}}
