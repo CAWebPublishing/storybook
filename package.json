@@ -1,6 +1,6 @@
 {
   "name": "@caweb/storybook",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Reusable Storybook tooling for CAWeb projects, including visual builders, metadata schemas, and development middleware.",
   "type": "module",
   "main": "./build/preset.js",
@@ -31,7 +31,7 @@
     "caweb-schema": "bin/caweb-schema.js"
   },
   "scripts": {
-    "build": "node scripts/build.js",
+    "build": "webpack --config webpack.config.js",
     "prepack": "npm run build",
     "test": "node --test tests/*.test.js"
   },
@@ -47,8 +47,9 @@
     "access": "public"
   },
   "dependencies": {
-    "@storybook/addon-docs": "11.0.7",
-    "@storybook/addon-webpack5-compiler-swc": "^4.0.7",
+    "@storybook/addon-docs": "11.0.8",
+    "handlebars": "^4.7.10",
+    "parse5": "^6.0.1",
     "postcss": "^8.5.6",
     "postcss-scss": "^4.0.9",
     "postcss-selector-parser": "^7.2.1",
@@ -57,22 +58,28 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "peerDependencies": {
-    "@caweb/webpack": "^3.0.0",
-    "@storybook/react-webpack5": "~11.0.7",
+    "@storybook/react-vite": "~11.0.8",
     "react": "^18.3.1 || ^19.0.0",
     "react-dom": "^18.3.1 || ^19.0.0",
-    "storybook": "~11.0.7",
-    "webpack": "^5.114.1"
+    "storybook": "~11.0.8",
+    "vite": "^6.3.0 || ^7.0.0 || ^8.0.0"
   },
   "devDependencies": {
     "@babel/core": "^8.1.9",
     "@babel/preset-react": "^8.1.5",
-    "@caweb/webpack": "^3.0.0",
-    "@storybook/react-webpack5": "11.0.7",
+    "@storybook/react-vite": "11.0.8",
+    "babel-loader": "^10.1.1",
     "esbuild": "^0.28.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "storybook": "11.0.7",
-    "webpack": "^5.114.1"
+    "storybook": "11.0.8",
+    "vite": "^8.4.6",
+    "webpack": "^5.114.1",
+    "webpack-cli": "^7.3.3"
+  },
+  "allowScripts": {
+    "@parcel/watcher@2.6.0": true,
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true
   }
 }

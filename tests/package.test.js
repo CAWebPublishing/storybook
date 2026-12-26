@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { transform } from 'esbuild';
-import { addons, managerEntries, managerHead, previewAnnotations } from '@caweb/storybook';
+import { addons, managerEntries, managerHead, previewAnnotations, previewHead, viteFinal } from '@caweb/storybook';
 import { createMiddleware } from '@caweb/storybook/middleware';
 import { buildSchema } from '@caweb/storybook/schema';
 import { loadPreset, loadAllPresets } from 'storybook/internal/common';
@@ -26,7 +26,7 @@ test('the public HtmlInclude export renders trusted partials with default and se
   })), `<header class="global-header">${html}</header>`);
 });
 
-test('Storybook discovers the preset and loads its docs and compiler addons', async (t) => {
+test('Storybook discovers the preset and loads its docs addon', async (t) => {
   const rootDir = fixture(t);
   const loaded = await loadPreset({
     name: require.resolve('@caweb/storybook/preset'),
@@ -34,10 +34,11 @@ test('Storybook discovers the preset and loads its docs and compiler addons', as
   }, 0, { configDir: rootDir, configType: 'DEVELOPMENT', isCritical: true });
   const names = loaded.map(({ name }) => name);
   assert.ok(names.includes(require.resolve('@storybook/addon-docs/preset')));
-  assert.ok(names.includes(require.resolve('@storybook/addon-webpack5-compiler-swc/preset')));
+  assert.ok(names.includes(require.resolve('@caweb/storybook/preset')));
+  assert.ok(!names.some((name) => name.includes('addon-webpack5-compiler-swc')));
   const disabled = await loadPreset({
     name: require.resolve('@caweb/storybook/preset'),
-    options: { rootDir, docs: false, compiler: false },
+    options: { rootDir, docs: false },
   }, 0, { configDir: rootDir, isCritical: true });
   assert.equal(disabled.length, 1);
 });
@@ -51,9 +52,13 @@ function fixture(t) {
 test('a clean package retains the schema executable after its prepack build', (t) => {
   const project = fixture(t);
   const source = path.resolve(import.meta.dirname, '..');
-  for (const entry of ['package.json', 'bin', 'scripts', 'src']) {
+  for (const entry of ['package.json', 'bin', 'src', 'webpack.config.js']) {
     fs.cpSync(path.join(source, entry), path.join(project, entry), { recursive: true });
   }
+  const packageJson = path.join(project, 'package.json');
+  const packageManifest = JSON.parse(fs.readFileSync(packageJson, 'utf8'));
+  packageManifest.version = `0.0.0-test.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(packageJson, `${JSON.stringify(packageManifest, null, 2)}\n`);
   fs.symlinkSync(path.join(source, 'node_modules'), path.join(project, 'node_modules'),
     process.platform === 'win32' ? 'junction' : 'dir');
   const packed = spawnSync('npm', ['pack', '--json', '--pack-destination', project], {
@@ -61,7 +66,9 @@ test('a clean package retains the schema executable after its prepack build', (t
   });
   assert.ifError(packed.error);
   assert.equal(packed.status, 0, packed.stderr);
-  const published = spawnSync('npm', ['publish', '--dry-run', '--ignore-scripts', '--offline', '--json'], {
+  const published = spawnSync('npm', [
+    'publish', '--dry-run', '--ignore-scripts', '--offline', '--json', '--tag', 'test',
+  ], {
     cwd: project, encoding: 'utf8', timeout: 120_000,
   });
   assert.ifError(published.error);
@@ -142,7 +149,12 @@ test('the preset exposes compiled browser entries and omits filesystem builders 
   assert.equal(managerEntries([], { builders: { attributes: false, elements: false, scss: false, split: false } }).length, 1);
   assert.match(managerHead('', {
     rootDir: process.cwd(), roots: ['components'], defaultDirs: { attributes: 'components/demo' },
-  }), /"roots":\["components"\]/);
+  }), /"roots":\["components"\],"entry":"src\/styles\/index\.scss"/);
+  assert.match(previewHead('', { rootDir: process.cwd() }), /"entry":"src\/styles\/index\.scss"/);
+  const vite = await viteFinal({ resolve: { alias: { '@local': '/project/local' } } }, { rootDir: process.cwd() });
+  assert.equal(vite.resolve.alias['@src'], path.join(process.cwd(), 'src'));
+  assert.equal(vite.resolve.alias['@local'], '/project/local');
+  assert.ok(vite.css.preprocessorOptions.scss.loadPaths.includes(path.join(process.cwd(), 'src', 'styles')));
 });
 
 test('middleware handles multiple consumer roots and schema generation without project scripts', (t) => {
@@ -199,11 +211,11 @@ test('root adapters preserve hooks, preview references, portable paths, and shar
         addons: [{ name: './extra-preset.js', options: { label: ${JSON.stringify(label)} } }],
         stories: ['./frontend/**/*.stories.jsx', { directory: './frontend', files: '*.stories.jsx', titlePrefix: 'Demo' }],
         staticDirs: ['./public', { from: './public', to: '/assets' }],
-        webpackFinal(config) { return { ...config, projectHook: ${JSON.stringify(label)} }; },
+        viteFinal(config) { return { ...config, projectHook: ${JSON.stringify(label)} }; },
         extraAnnotations: [${JSON.stringify(path.join(rootDir, 'preview.js'))}],
         previewAnnotations(existing) { return [...existing, ...this.extraAnnotations]; },
       },
-      caweb: { roots: ['components'], storyRoots: ['frontend'], docs: false, compiler: false, builders: { scss: false } },
+      caweb: { roots: ['components'], storyRoots: ['frontend'], docs: false, builders: { scss: false } },
       preview: './preview.js',
     };`);
     const bridge = createConfigBridge(path.join(rootDir, 'storybook.config.js'));
@@ -217,8 +229,9 @@ test('root adapters preserve hooks, preview references, portable paths, and shar
     assert.equal(previews.filter((entry) => entry === path.join(rootDir, 'preview.js')).length, 1);
     assert.ok(previews.some((entry) => entry === require.resolve('@caweb/storybook/preview')));
     assert.equal(await presets.apply('bridgeAddon'), label);
-    const built = await presets.apply('webpackFinal', { module: { rules: [] }, resolve: {} });
+    const built = await presets.apply('viteFinal', {});
     assert.equal(built.projectHook, label);
+    assert.equal(built.resolve.alias['@src'], path.join(rootDir, 'src'));
     const middleware = (await import(pathToFileURL(path.join(bridge.directory, 'middleware.js')).href)).default;
     const app = router();
     middleware(app);
@@ -255,10 +268,11 @@ test('invalid root settings report errors instead of silently using native confi
   const context = { rootDir, configDir: path.join(rootDir, '.generated') };
   for (const config of [null, { main: { stories: 'invalid' } }, { preview: {} },
     { caweb: { roots: ['../outside'] } }, { caweb: { builders: { scss: 'false' } } },
-    { caweb: { docs: 'false' } },
+    { caweb: { docs: 'false' } }, { caweb: { compiler: false } },
     { main: { addons: ['@caweb/storybook'] } }]) {
     assert.throws(() => createMainConfig(config, context));
   }
+  assert.equal(createMainConfig({ main: { stories: [] } }, context).framework, '@storybook/react-vite');
   assert.throws(() => createConfigBridge(path.join(rootDir, 'missing.js')), /ENOENT/);
   assert.deepEqual(fs.readdirSync(rootDir), []);
 });

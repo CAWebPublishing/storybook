@@ -1,8 +1,1 @@
-// src/components/HtmlInclude.jsx
-import { jsx } from "react/jsx-runtime";
-function HtmlInclude({ html, as: Tag = "div", className }) {
-  return /* @__PURE__ */ jsx(Tag, { className, dangerouslySetInnerHTML: { __html: html } });
-}
-export {
-  HtmlInclude as default
-};
+import*as e from"react/jsx-dev-runtime";var r=[,r=>{r.exports=e}],t={};function a(e){var o=t[e];if(o!==void 0)return o.exports;var s=t[e]={exports:{}};return r[e](s,s.exports,a),s.exports}a.d=(e,r)=>{for(var t in r)a.o(r,t)&&!a.o(e,t)&&Object.defineProperty(e,t,{enumerable:!0,get:r[t]})},a.o=(e,r)=>Object.hasOwn(e,r),a.r=e=>Object.defineProperties(e,{[Symbol.toStringTag]:{value:`Module`},__esModule:{value:!0}});let o={};a.r(o),a.d(o,{default:()=>n});var l=a(1);function n({html:e,as:r=`div`,className}){/*#__PURE__*/return(0,l.jsxDEV)(r,{className,dangerouslySetInnerHTML:{__html:e}},void 0,!1)}let s=o.default;export{s as default};

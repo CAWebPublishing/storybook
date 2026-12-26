@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import * as sass from 'sass';
+import { viteFinal } from '../src/vite.js';
 import { addNestedRule, addRule, parseStyles, removeRule, updateRule } from '@caweb/storybook/addons/scss-builder/model.js';
 import { compilePreview, registerScssMiddleware } from '@caweb/storybook/utils/scssApi.js';
 import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
@@ -390,35 +391,40 @@ test('middleware rejects stale saves and escaping symlinks and writes only the r
   assert.equal(forbidden.status, 403);
 });
 
-test('Storybook compiles independently loaded stylesheets with distinct preview tags', async (t) => {
-  const { webpackFinal } = await import('@caweb/storybook/preset');
-  const { root, target, entry } = fixture(t);
-  const rootDir = fs.realpathSync(root);
-  const result = await webpackFinal({ module: { rules: [] }, resolve: {} }, { rootDir });
-  const rule = result.module.rules.find((item) => typeof item.use === 'function');
-  const { default: webpack } = await import('webpack');
-  const script = path.join(root, 'preview.js');
-  fs.writeFileSync(script, "import './components/card/styles.scss';\nimport './index.scss';\n");
-  const output = path.join(root, 'build');
-  const compiler = webpack({
-    mode: 'development',
-    context: root,
-    entry: script,
-    devtool: false,
-    module: { rules: [rule] },
-    resolve: { modules: [path.resolve('node_modules')] },
-    resolveLoader: { modules: [] },
-    output: { path: output, filename: 'preview.js' },
+test('Storybook Vite config keeps shared aliases and Sass load paths', async (t) => {
+  const { root } = fixture(t);
+  const { createServer } = await import('vite');
+  const styles = path.join(root, 'src', 'styles');
+  const components = path.join(root, 'src', 'components', 'card');
+  const header = path.join(root, 'src', 'semantics', 'header');
+  const branding = path.join(header, 'branding');
+  const docs = path.join(root, 'src', 'docs');
+  fs.mkdirSync(styles, { recursive: true });
+  fs.mkdirSync(components, { recursive: true });
+  fs.mkdirSync(branding, { recursive: true });
+  fs.mkdirSync(docs, { recursive: true });
+  fs.writeFileSync(path.join(styles, '_colors.scss'), '$color: rebeccapurple;\n');
+  fs.writeFileSync(path.join(components, 'styles.scss'), '@use "colors"; .card { color: colors.$color; }\n');
+  fs.writeFileSync(path.join(header, 'header.html'),
+    '<include src="./semantics/header/branding/branding.html" locals=\'{"label":"California"}\'></include>');
+  fs.writeFileSync(path.join(branding, 'branding.html'), '<strong>{{label}}</strong>');
+  fs.writeFileSync(path.join(docs, 'notes.md'), '# Story notes');
+  const config = await viteFinal({ root, configFile: false, logLevel: 'silent' }, { rootDir: root });
+  const server = await createServer({
+    ...config,
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
   });
-  t.after(() => new Promise((resolve, reject) => compiler.close((error) => error ? reject(error) : resolve())));
-  const stats = await new Promise((resolve, reject) => compiler.run((error, result) => error ? reject(error) : resolve(result)));
-  assert.equal(stats.hasErrors(), false, stats.toString({ all: false, errors: true, errorDetails: true }));
-  const bundle = fs.readFileSync(path.join(output, 'preview.js'), 'utf8');
-  for (const stylesheet of [target, entry]) {
-    const identity = path.relative(rootDir, fs.realpathSync(stylesheet)).split(path.sep).join('/');
-    assert.ok(bundle.includes(`"data-caweb-stylesheet":${JSON.stringify(identity)}`),
-      `Keep the correct preview tag for ${identity}`);
-  }
+  t.after(() => server.close());
+  const transformed = await server.transformRequest('/src/components/card/styles.scss');
+  assert.match(transformed.code, /rebeccapurple/);
+  const transformedHtml = await server.transformRequest('/src/semantics/header/header.html');
+  assert.match(transformedHtml.code, /<strong>California<\/strong>/);
+  const transformedMarkdown = await server.transformRequest('/src/docs/notes.md');
+  assert.match(transformedMarkdown.code, /# Story notes/);
+  assert.equal(config.resolve.alias['@src'], path.join(root, 'src'));
+  assert.equal(config.resolve.alias['@components'], path.join(root, 'src', 'components'));
 });
 
 test('SCSS Builder sends unsaved previews with their stylesheet identity and resends on canvas readiness', async () => {
@@ -506,15 +512,18 @@ test('live preview disables duplicate component styles, survives HMR, and restor
   });
   const original = makeStyle({ 'data-caweb-main-styles': 'true' });
   const imported = makeStyle({ 'data-caweb-main-styles': 'true', media: 'screen' });
+  const viteMain = makeStyle({ 'data-vite-dev-id': '/src/styles/index.scss' });
   const component = makeStyle({ 'data-caweb-stylesheet': 'src/components/card/styles.scss' });
   component.textContent = '.card { color: red; outline: 2px solid red; }';
+  const viteComponent = makeStyle({ 'data-vite-dev-id': '/src/components/card/styles.scss' });
   const other = makeStyle({ 'data-caweb-stylesheet': 'src/components/panel/styles.scss' });
-  for (const node of [original, imported, component, other]) head.append(node);
+  const viteOther = makeStyle({ 'data-vite-dev-id': '/src/components/panel/styles.scss' });
+  for (const node of [original, imported, viteMain, component, viteComponent, other, viteOther]) head.append(node);
   const document = {
     head,
-    querySelector() { return head.children.find((node) => node.hasAttribute('data-caweb-main-styles')); },
     querySelectorAll() { return head.children.filter((node) =>
-      node.hasAttribute('data-caweb-main-styles') || node.hasAttribute('data-caweb-stylesheet')); },
+      node.hasAttribute('data-caweb-main-styles') || node.hasAttribute('data-caweb-stylesheet') ||
+      node.hasAttribute('data-vite-dev-id')); },
     createElement() { return makeStyle(); },
   };
   let observer;
@@ -525,16 +534,20 @@ test('live preview disables duplicate component styles, survives HMR, and restor
     disconnect() { disconnected = true; }
   }
   let cleanup;
-  const decorator = Function('React', 'addons', 'useEffect', 'document', 'MutationObserver', 'SCSS_PREVIEW_EVENT',
+  const decorator = Function('globalThis', 'React', 'addons', 'useEffect', 'document', 'window', 'MutationObserver', 'SCSS_PREVIEW_EVENT',
     'SCSS_PREVIEW_CLEAR_EVENT', 'SCSS_PREVIEW_READY_EVENT', `${code}; return scssBuilderPreviewDecorator;`)(
-    React, { getChannel: () => channel }, (effect) => { cleanup = effect(); }, document, MutationObserver,
+    { __CAWEB_STORYBOOK_OPTIONS__: { entry: 'src/styles/index.scss' } },
+    React, { getChannel: () => channel }, (effect) => { cleanup = effect(); }, document,
+    { location: { href: 'http://localhost:6006/iframe.html' } }, MutationObserver,
     SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT);
   decorator(() => null, { id: 'story' });
   channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'story', ownerId: 'owner', css: '.card { color: blue; }',
     stylesheet: 'src/components/card/styles.scss' });
   const style = head.lastElementChild;
-  for (const node of [original, imported, component]) assert.equal(node.getAttribute('media'), 'not all');
-  assert.equal(other.getAttribute('media'), null);
+  for (const node of [original, imported, viteMain, component, viteComponent]) {
+    assert.equal(node.getAttribute('media'), 'not all');
+  }
+  for (const node of [other, viteOther]) assert.equal(node.getAttribute('media'), null);
   assert.equal(style.textContent, '.card { color: blue; }');
   assert.match(component.textContent, /outline:/);
   channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'unrelated', ownerId: 'owner', css: '.unrelated {}',
@@ -561,6 +574,7 @@ test('live preview disables duplicate component styles, survives HMR, and restor
   assert.equal(style.removed, true);
   original.remove();
   imported.remove();
+  viteMain.remove();
   channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'story', ownerId: 'owner', css: '.card {}',
     stylesheet: 'src/components/card/styles.scss' });
   assert.match(errors.at(-1), /main stylesheet.*Restart Storybook/);

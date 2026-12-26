@@ -14,10 +14,13 @@ export function getConfigOptions(config, rootDir) {
   object(config, 'Storybook configuration');
   const options = object(config.caweb ?? {}, 'caweb');
   if (options.rootDir !== undefined) throw new Error('caweb.rootDir is determined by the location of storybook.config.js.');
-  for (const name of ['docs', 'compiler']) {
+  for (const name of ['docs']) {
     if (options[name] !== undefined && typeof options[name] !== 'boolean') {
       throw new Error(`caweb.${name} must be a boolean.`);
     }
+  }
+  if (options.compiler !== undefined) {
+    throw new Error('caweb.compiler is no longer supported; configure the Vite React plugin in viteFinal instead.');
   }
   const result = { ...options, rootDir };
   resolveProjectOptions(result);
@@ -48,7 +51,7 @@ export function createMainConfig(config, { rootDir, configDir }) {
     if (typeof name !== 'string' || !name.trim()) throw new Error('Framework and addon names must be nonempty strings.');
     return name.startsWith('.') ? path.resolve(rootDir, name) : name;
   };
-  const framework = main.framework === undefined ? '@storybook/react-webpack5' : main.framework;
+  const framework = main.framework === undefined ? '@storybook/react-vite' : main.framework;
   if (addons.some((addon) => (typeof addon === 'string' ? addon : addon?.name) === '@caweb/storybook')) {
     throw new Error('@caweb/storybook is registered automatically; configure its options in caweb.');
   }
