@@ -21,6 +21,7 @@ const VALID_VALIDATION_KEYS = new Set([
 const VALID_VALIDATION_TYPES = new Set(['url', 'email', 'any']);
 const VALID_D4_OBJECT_KEYS = new Set(['name', 'expand']);
 
+/** Check whether a target directory is inside one of the configured component roots. */
 function isInsideAllowedRoot(targetDir, roots) {
   const resolved = path.resolve(targetDir);
   return roots.some(
@@ -28,6 +29,7 @@ function isInsideAllowedRoot(targetDir, roots) {
   );
 }
 
+/** Send a JSON response with the cache policy used by editor APIs. */
 function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json');
@@ -35,11 +37,13 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+/** Read a JSON object from disk, returning an empty object when absent. */
 function readJsonFile(filePath) {
   if (!fs.existsSync(filePath)) return {};
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
+/** Read JSON data and retain its top-level key order for stable editor output. */
 function readOrderedJsonFile(filePath) {
   if (!fs.existsSync(filePath)) return { data: {}, order: [], original: null };
   const text = fs.readFileSync(filePath, 'utf8');
@@ -51,6 +55,7 @@ function readOrderedJsonFile(filePath) {
   let expectingKey = false;
   let keyStart = -1;
 
+  // Scan only top-level object keys so nested property names do not affect display order.
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
     if (stringStart !== -1) {
@@ -79,6 +84,7 @@ function readOrderedJsonFile(filePath) {
   return { data, order, original: text };
 }
 
+/** Combine preferred and current keys while dropping duplicates and stale entries. */
 function getStoredOrder(data, preferred = [], { pinAttrsFirst = false } = {}) {
   const keys = [...new Set([...preferred, ...Object.keys(data)])]
     .filter((key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(data, key));
@@ -88,6 +94,7 @@ function getStoredOrder(data, preferred = [], { pinAttrsFirst = false } = {}) {
   return keys;
 }
 
+/** Serialize an object in the requested key order using the editor's indentation. */
 function formatOrderedJsonFile(data, order) {
   const entries = getStoredOrder(data, order).flatMap((key) => {
     const value = JSON.stringify(data[key], null, 2);
@@ -96,14 +103,17 @@ function formatOrderedJsonFile(data, order) {
   return entries.length ? `{\n${entries.join(',\n')}\n}\n` : '{}\n';
 }
 
+/** Create parent directories and write ordered JSON to disk. */
 function writeOrderedJsonFile(filePath, data, order) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, formatOrderedJsonFile(data, order));
 }
 
+/** Apply a group of file edits and attempt to restore prior contents if a write fails. */
 function applyDeletionChanges(changes) {
   const attempted = [];
   try {
+    // Verify every source before writing any file to avoid applying a stale edit plan.
     for (const change of changes) {
       const current = fs.existsSync(change.path) ? fs.readFileSync(change.path, 'utf8') : null;
       if (current !== change.original) {
@@ -135,6 +145,7 @@ function applyDeletionChanges(changes) {
   }
 }
 
+/** Parse a request body as JSON and reject malformed payloads. */
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -152,6 +163,7 @@ function readBody(req) {
   });
 }
 
+/** Validate an `attrs` block and its optional root-level class rules. */
 function validateAttrsObject(attrs, { root = false, attributeKeys = [] } = {}) {
   if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) {
     return 'attrs must be an object.';
@@ -183,6 +195,7 @@ function validateAttrsObject(attrs, { root = false, attributeKeys = [] } = {}) {
   return null;
 }
 
+/** Validate one complete attribute definition before it is persisted. */
 function validateDefinition(key, definition) {
   const requiredErrors = validateAttributeRequirements(key, definition);
   if (requiredErrors.length > 0) return requiredErrors[0];
@@ -277,6 +290,12 @@ function validateDefinition(key, definition) {
   return null;
 }
 
+/**
+ * Register the attribute CRUD, restore, ordering, and schema endpoints.
+ * @param {object} app Storybook middleware router.
+ * @param {object} [options={}] Consumer project options.
+ * @returns {void}
+ */
 export function registerAttributesMiddleware(app, options = {}) {
   const { rootDir, roots, storyRoots } = resolveProjectOptions(options);
   const deletedAttributes = new Map();
@@ -471,6 +490,7 @@ export function registerAttributesMiddleware(app, options = {}) {
       if (!isRoot) delete defaults[key];
 
       const nextOrder = getStoredOrder(attrs, order, { pinAttrsFirst: true });
+      // Persist story cleanup and metadata together so a partial deletion can be rolled back.
       const changes = [
         ...storyChanges,
         { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, nextOrder) },

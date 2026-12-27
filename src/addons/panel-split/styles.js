@@ -5,6 +5,7 @@ const EDGE_PADDING = builderConfig.contextMenu?.edgePadding ?? 8;
 const MENU_WIDTH = builderConfig.contextMenu?.width ?? 225;
 const DIVIDER_WIDTH = builderConfig.resize?.dividerWidth ?? 5;
 
+/** Position the context menu while keeping it inside the viewport edge padding. */
 export const contextMenuStyle = (x, y) => ({
   position: 'fixed',
   top: Math.max(EDGE_PADDING, y),
@@ -89,6 +90,7 @@ export const panesRowStyle = {
   overflow: 'hidden',
 };
 
+/** Return the left pane style for the current split percentage. */
 export const leftPaneStyle = (ratio) => ({
   width: `${ratio}%`,
   minWidth: 0,

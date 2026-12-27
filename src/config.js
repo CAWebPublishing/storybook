@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveProjectOptions } from './options.js';
 
+/** Validate a configuration value that must be a plain record-like object. */
 function object(value, name) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${name} must be an object.`);
@@ -10,6 +11,12 @@ function object(value, name) {
   return value;
 }
 
+/**
+ * Validate and normalize the CAWeb-specific options from a consumer config.
+ * @param {object} config Storybook consumer configuration.
+ * @param {string} rootDir Absolute consumer project directory.
+ * @returns {object} CAWeb options with the resolved project root.
+ */
 export function getConfigOptions(config, rootDir) {
   object(config, 'Storybook configuration');
   const options = object(config.caweb ?? {}, 'caweb');
@@ -34,6 +41,12 @@ export function getConfigOptions(config, rootDir) {
   return result;
 }
 
+/**
+ * Build Storybook's main configuration while resolving paths from the consumer root.
+ * @param {object} config Consumer Storybook configuration.
+ * @param {{rootDir: string, configDir: string}} paths Consumer root and generated config directory.
+ * @returns {object} Storybook main configuration with the CAWeb preset registered.
+ */
 export function createMainConfig(config, { rootDir, configDir }) {
   const options = getConfigOptions(config, rootDir);
   const main = object(config.main ?? {}, 'main');
@@ -90,6 +103,7 @@ export function createMainConfig(config, { rootDir, configDir }) {
   };
 }
 
+/** Check whether a process id still belongs to a live process. */
 function isProcessRunning(pid) {
   try {
     process.kill(pid, 0);
@@ -101,6 +115,7 @@ function isProcessRunning(pid) {
   }
 }
 
+/** Preserve a lock file generated inside the temporary Storybook config directory. */
 function preserveStorybookLock(directory, rootDir) {
   const generatedLock = path.join(directory, 'storybook.lock');
   const projectLock = path.join(rootDir, 'storybook.lock');
@@ -112,6 +127,7 @@ function preserveStorybookLock(directory, rootDir) {
   }
 }
 
+/** Copy back Storybook's lock file, then remove the generated bridge directory. */
 function removeBridge(directory, rootDir) {
   try {
     preserveStorybookLock(directory, rootDir);
@@ -120,14 +136,21 @@ function removeBridge(directory, rootDir) {
   }
 }
 
+/** Remove abandoned run directories without disturbing concurrently running instances. */
 function removeStaleBridges(bridgeRoot, rootDir) {
   for (const entry of fs.readdirSync(bridgeRoot, { withFileTypes: true })) {
     const match = entry.isDirectory() && /^run-(\d+)-/.exec(entry.name);
+    // The process id in each directory name protects bridges owned by concurrent CLI runs.
     if (!match || isProcessRunning(Number(match[1]))) continue;
     removeBridge(path.join(bridgeRoot, entry.name), rootDir);
   }
 }
 
+/**
+ * Create an isolated Storybook config directory that adapts the consumer's root config.
+ * @param {string} configFile Consumer `storybook.config.js` path.
+ * @returns {{directory: string, cleanup: () => void}} Generated config path and cleanup callback.
+ */
 export function createConfigBridge(configFile) {
   const filename = path.resolve(configFile);
   if (!fs.statSync(filename).isFile()) throw new Error(`Configuration is not a file: ${filename}`);

@@ -1,6 +1,7 @@
 import scss from 'postcss-scss';
 import selectorParser from 'postcss-selector-parser';
 
+/** Expand a simple compound selector into the nested selector chain shown by the editor. */
 function nestedSelectors(selector) {
   if (selector.includes('#{') || selector.includes('$') || selector.includes('/*')) return [selector];
   const parsed = selectorParser().astSync(selector);
@@ -35,6 +36,7 @@ function nestedSelectors(selector) {
   return selectors;
 }
 
+/** Normalize nested rule indentation and declaration spacing before serialization. */
 function formatNestedRule(container, indent) {
   container.raws.between = ' ';
   container.raws.after = `\n${indent}`;
@@ -46,6 +48,7 @@ function formatNestedRule(container, indent) {
   }
 }
 
+/** Rewrite a simple compound selector as nested SCSS while preserving its source position. */
 function nestRule(rule) {
   const rawSelector = rule.raws.selector;
   if (rawSelector?.value === rule.selector && rawSelector.raw.includes('/*')) return;
@@ -65,6 +68,7 @@ function nestRule(rule) {
   formatNestedRule(outer, indent);
 }
 
+/** Preserve whether the original final declaration used a semicolon. */
 function preserveFinalSemicolon(container, source) {
   const last = container.nodes.at(-1);
   if (last?.type === 'decl' && last.source?.end) {
@@ -72,6 +76,7 @@ function preserveFinalSemicolon(container, source) {
   }
 }
 
+/** Parse SCSS rules into the selector, context, and declaration data used by the panel. */
 export function parseStyles(source) {
   const root = scss.parse(source);
   const rules = [];
@@ -93,6 +98,7 @@ export function parseStyles(source) {
   return rules;
 }
 
+/** Update an existing SCSS rule and preserve surrounding source formatting. */
 export function updateRule(source, offset, selector, declarations, sectionName) {
   const root = scss.parse(source);
   let selected;
@@ -132,6 +138,7 @@ export function updateRule(source, offset, selector, declarations, sectionName) 
   return markEditedSection(source, result, section, sectionName, description);
 }
 
+/** Add documentation markers around the edited top-level SCSS section when needed. */
 function markEditedSection(source, result, section, sectionName, description) {
   if (result === source) return source;
   const start = section.source.start.offset;
@@ -157,6 +164,7 @@ function markEditedSection(source, result, section, sectionName, description) {
   return result;
 }
 
+/** Remove a selected SCSS rule and update documentation markers if applicable. */
 export function removeRule(source, offset, sectionName) {
   const root = scss.parse(source);
   let selected;
@@ -173,6 +181,7 @@ export function removeRule(source, offset, sectionName) {
   return section.type === 'root' ? result : markEditedSection(source, result, section, sectionName);
 }
 
+/** Create a unique documentation marker name based on the section and selector. */
 function nextSectionName(source, sectionName, description) {
   if (typeof sectionName !== 'string' || !sectionName.trim() || /[\r\n]/.test(sectionName)) {
     throw new Error('A valid SCSS documentation section name is required.');
@@ -197,6 +206,7 @@ function nextSectionName(source, sectionName, description) {
   return name;
 }
 
+/** Append a documented top-level SCSS rule and normalize simple nested selectors. */
 export function addRule(source, selector, declarations, sectionName) {
   if (!selector.trim()) throw new Error('A selector is required.');
   if (declarations.some(({ property, value }) => !property.trim() || !value.trim())) {
@@ -213,6 +223,7 @@ export function addRule(source, selector, declarations, sectionName) {
   return result;
 }
 
+/** Add a child rule to the selected SCSS rule. */
 export function addNestedRule(source, offset, selector, declarations, sectionName) {
   const root = scss.parse(source);
   let selected;

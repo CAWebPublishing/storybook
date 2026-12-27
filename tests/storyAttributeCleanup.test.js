@@ -7,6 +7,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import { prepareStoryAttributeCleanup } from '@caweb/storybook/utils/storyAttributeCleanup.js';
 
+/** Create isolated component and story roots for attribute-cleanup tests. */
 function makeProject(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-story-delete-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -17,6 +18,7 @@ function makeProject(t) {
   return { root, components, semantics };
 }
 
+/** Create parent directories and write a fixture file. */
 function write(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);

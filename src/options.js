@@ -1,10 +1,16 @@
 import path from 'node:path';
 
+/** Check whether a resolved path remains inside its configured project root. */
 const inside = (parent, child) => {
   const relative = path.relative(parent, child);
   return relative === '' || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
 
+/**
+ * Resolve and validate paths used by the CAWeb Storybook tooling.
+ * @param {object} [options={}] Consumer project options.
+ * @returns {object} Absolute project, source, story, schema, and asset paths.
+ */
 export function resolveProjectOptions(options = {}) {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   if (rootDir.split(path.sep).includes('node_modules')) {

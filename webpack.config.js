@@ -6,6 +6,7 @@ import { buildSchema } from './src/schema/attributes.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const source = path.join(root, 'src');
 
+/** Recursively list source files copied into the package build output. */
 function sourceFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(directory, entry.name);
@@ -13,7 +14,9 @@ function sourceFiles(directory) {
   });
 }
 
+/** Copy non-bundled source modules and JSON assets into the distribution. */
 class CopyNodeModulesPlugin {
+  /** Emit source modules and JSON assets alongside the bundled entry points. */
   apply(compiler) {
     compiler.hooks.thisCompilation.tap('CopyNodeModulesPlugin', (compilation) => {
       compilation.hooks.processAssets.tap({
@@ -33,7 +36,9 @@ class CopyNodeModulesPlugin {
   }
 }
 
+/** Write the generated attributes JSON schema after a successful compilation. */
 class GenerateSchemaPlugin {
+  /** Write the attributes schema only after the compilation succeeds. */
   apply(compiler) {
     compiler.hooks.done.tap('GenerateSchemaPlugin', (stats) => {
       if (stats.hasErrors()) return;

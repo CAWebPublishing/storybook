@@ -8,6 +8,7 @@ import { CacheProvider, createCache } from 'storybook/theming/emotion';
 
 const source = fs.readFileSync(new URL('../src/addons/panel-split/index.jsx', import.meta.url), 'utf8');
 
+/** Extract and compile one panel helper with only its declared dependencies injected. */
 async function loadFunction(name, dependencies = {}) {
   const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
   const declaration = ast.program.body.find((node) => node.type === 'FunctionDeclaration' && node.id.name === name);

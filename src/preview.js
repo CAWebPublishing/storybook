@@ -8,16 +8,19 @@ import { CONTROLS_PREVIEW_EVENT, CONTROLS_PREVIEW_READY_EVENT } from './addons/s
 
 const argTypesByStoryId = new Map();
 
+/** Match a selected item represented either as a string or platform object. */
 const matchesItem = (item, expected) =>
   typeof item === 'string'
     ? item === expected
     : Boolean(item && typeof item === 'object' && item.platform === expected);
 
+/** Count leading zero-width spaces used to encode a control's sort priority. */
 const countLeadingZwsp = (str = '') => {
   const match = str.match(/^\u200B+/);
   return match ? match[0].length : Number.MAX_SAFE_INTEGER;
 };
 
+/** Validate configured URL controls and return errors keyed by control name. */
 const getValidationErrors = (args = {}, argTypes = {}, validateHref) => {
   const errors = {};
 
@@ -55,6 +58,7 @@ const getValidationErrors = (args = {}, argTypes = {}, validateHref) => {
   return errors;
 };
 
+/** Keep generated `includes` controls in sync with their source array args. */
 const syncIncludesDecorator = (Story) => {
   const [args, updateArgs] = useArgs();
 
@@ -85,6 +89,7 @@ const syncIncludesDecorator = (Story) => {
   return <Story />;
 };
 
+/** Subscribe to control-preview updates for one story and return the unsubscribe callback. */
 function observeControlsPreview(channel, storyId, onUpdate) {
   const handlePreview = (payload) => {
     if (payload?.storyId === storyId) onUpdate(payload.argTypes);
@@ -94,6 +99,11 @@ function observeControlsPreview(channel, storyId, onUpdate) {
   return () => channel.off(CONTROLS_PREVIEW_EVENT, handlePreview);
 }
 
+/**
+ * Create a decorator that validates current Storybook args and reports errors to the manager.
+ * @param {(value: string, options: object) => {valid: boolean, reason?: string}} validateHref URL validator.
+ * @returns {Function} Storybook decorator.
+ */
 export function createValidationDecorator(validateHref) {
   if (typeof validateHref !== 'function') throw new Error('A validation callback is required.');
   return (Story, context) => {
@@ -113,6 +123,7 @@ export function createValidationDecorator(validateHref) {
         window.parent.dispatchEvent(new CustomEvent('caweb:control-errors'));
       } catch (error) {
         if (error?.name !== 'SecurityError') throw error;
+        // A cross-origin embedding page cannot receive validation markers from the preview iframe.
         console.warn('Control validation cannot access a cross-origin parent frame.', error);
       }
     }, [args, context.id, draft]);

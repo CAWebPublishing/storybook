@@ -2,8 +2,10 @@ import { applyPriorityOrder, buildArgTypes } from '../../utils/buildArgTypes.js'
 import { CONTROLS_PREVIEW_EVENT } from '../shared/events.js';
 
 const previews = new Map();
+/** Test own-property presence without confusing a missing arg with an undefined value. */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
+/** Persist pending color-control defaults before invoking Storybook's save action. */
 export async function saveControlsStory(api, saveStory) {
   const story = api.getCurrentStoryData();
   if (story?.type !== 'story') throw new Error('Saving Controls requires the current story.');
@@ -24,6 +26,7 @@ export async function saveControlsStory(api, saveStory) {
   return saveStory();
 }
 
+/** Merge generated arg types with user settings while keeping the control editable. */
 function normalizedArgType(key, argType, original = {}) {
   const preserved = { ...original };
   for (const field of ['name', 'description', 'priority', 'validation', 'if', 'type', 'control', 'options']) {
@@ -43,6 +46,7 @@ function normalizedArgType(key, argType, original = {}) {
   };
 }
 
+/** Apply a temporary attribute definition and its default to a Storybook story. */
 export function updateControlsPreview({
   api, storyId, owner, attributes, defaults, selectedKey, payload, previewDefault,
 }) {
@@ -116,6 +120,7 @@ export function updateControlsPreview({
       };
     }
   };
+  // Restore values from the previous draft before applying the newly selected default.
   if (preview.lastKey && preview.lastKey !== key && preview.lastKey !== selectedKey && hasOwn(preview.args, preview.lastKey)) {
     const saved = preview.args[preview.lastKey];
     updates[preview.lastKey] = saved.present ? saved.value : undefined;
@@ -150,6 +155,7 @@ export function updateControlsPreview({
   return result;
 }
 
+/** Remove a preview draft and optionally restore its original story values. */
 export function clearControlsPreview(api, storyId, owner, { keepChanges = false } = {}) {
   const preview = previews.get(storyId);
   if (!preview || preview.owner !== owner) return;
@@ -170,6 +176,7 @@ export function clearControlsPreview(api, storyId, owner, { keepChanges = false 
   return result;
 }
 
+/** Publish the active draft's validation metadata to the preview iframe. */
 export function sendControlsPreview(api, storyId, owner) {
   const preview = previews.get(storyId);
   if (preview?.owner !== owner || !preview.currentArgTypes) return;
@@ -183,6 +190,7 @@ export function sendControlsPreview(api, storyId, owner) {
   api.emit(CONTROLS_PREVIEW_EVENT, { storyId, argTypes });
 }
 
+/** Refresh the saved arg types used as the baseline for a draft preview. */
 export function refreshControlsPreview(storyId, owner, argTypes) {
   const preview = previews.get(storyId);
   if (preview?.owner === owner && argTypes && typeof argTypes === 'object') {

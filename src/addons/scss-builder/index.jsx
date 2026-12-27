@@ -14,6 +14,7 @@ const ADDON_ID = 'caweb/scss-builder';
 const owners = new Map();
 let nextOwner = 0;
 
+/** Send a no-cache API request and surface server errors as exceptions. */
 async function request(url, options) {
   const response = await fetch(url, { cache: 'no-store', ...options });
   const body = await response.json();
@@ -21,6 +22,7 @@ async function request(url, options) {
   return body;
 }
 
+/** Render the SCSS editor, draft preview, and save controls. */
 function ScssBuilderPanel() {
   const api = useStorybookApi();
   const story = api.getCurrentStoryData();

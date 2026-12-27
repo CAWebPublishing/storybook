@@ -9,6 +9,7 @@ import { clearControlsPreview, refreshControlsPreview, saveControlsStory, sendCo
 import { buildArgTypes } from '@caweb/storybook/utils/buildArgTypes.js';
 import { ATTRIBUTES_UPDATED_EVENT, CONTROLS_PREVIEW_EVENT, CONTROLS_PREVIEW_READY_EVENT, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
 
+/** Find the first Babel AST node matching a predicate. */
 function findAstNode(node, predicate) {
   if (!node || typeof node !== 'object') return;
   if (predicate(node)) return node;
@@ -20,6 +21,7 @@ function findAstNode(node, predicate) {
   }
 }
 
+/** Extract the story-argument subscription helper for isolated behavior tests. */
 async function loadStoryArgsObserver() {
   const source = fs.readFileSync(new URL('../src/addons/element-builder/index.jsx', import.meta.url), 'utf8');
   const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });

@@ -4,6 +4,7 @@ import * as React from 'react';
 import { build } from 'esbuild';
 import { evaluateClassnames, validateClassnames } from '@caweb/storybook/utils/classnameRules.js';
 
+/** Bundle the editor components and form model for lightweight tree-based tests. */
 async function loadEditor() {
   const result = await build({
     stdin: {
@@ -27,10 +28,12 @@ export { attributeToForm, rootAttrsToForm, formToPayload, formToRootAttrs } from
   return module.exports;
 }
 
+/** Render the editor component tree and expose controls for direct event testing. */
 function mountEditor(model, initial, attrKeys = []) {
   const form = initial;
   let tree;
   let components;
+  // Expand function components recursively so the test can interact with native controls.
   const expand = (node) => {
     if (Array.isArray(node)) return node.map(expand);
     if (!React.isValidElement(node)) return node;

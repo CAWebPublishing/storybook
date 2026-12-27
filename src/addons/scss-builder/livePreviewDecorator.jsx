@@ -2,6 +2,7 @@ import React from 'react';
 import { addons, useEffect } from 'storybook/preview-api';
 import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '../shared/events.js';
 
+/** Apply the active SCSS draft to the preview while preserving original stylesheets. */
 export function scssBuilderPreviewDecorator(Story, context) {
   useEffect(() => {
     const channel = addons.getChannel();
@@ -11,6 +12,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
     let stylesheet;
     let owner;
 
+    /** Resolve Vite's injected stylesheet identifier to a normalized path. */
     const viteStylesheet = (node) => {
       const id = node.getAttribute('data-vite-dev-id');
       if (!id) return null;
@@ -26,6 +28,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
         return pathname.replace(/\\/g, '/');
       }
     };
+    /** Match a style element to the target stylesheet by explicit or Vite metadata. */
     const matchesStylesheet = (node, target) => {
       const marked = node.getAttribute('data-caweb-stylesheet');
       if (marked) return marked === target;
@@ -38,6 +41,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
     const trackedStylesheets = () =>
       document.querySelectorAll('style[data-caweb-main-styles], style[data-caweb-stylesheet], style[data-vite-dev-id]');
 
+    /** Restore the media attributes changed while the draft was applied. */
     const restoreOriginals = () => {
       for (const [original, media] of originals) {
         if (media === null) original.removeAttribute('media');
@@ -45,6 +49,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
       }
       originals.clear();
     };
+    /** Hide original target stylesheets and ensure the draft style remains last. */
     const applyStyles = () => {
       if (!style) return;
       for (const original of trackedStylesheets()) {
@@ -54,6 +59,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
       }
       if (document.head.lastElementChild !== style) document.head.append(style);
     };
+    /** Clear only the draft owned by this story and builder instance. */
     const clear = (payload) => {
       if (payload?.storyId && payload.storyId !== context.id) return;
       if (payload?.ownerId && payload.ownerId !== owner) return;
@@ -63,6 +69,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
       stylesheet = null;
       owner = null;
     };
+    /** Apply a valid draft after confirming its target stylesheets exist. */
     const show = (payload) => {
       if (payload?.storyId !== context.id || typeof payload.css !== 'string') return;
       if (typeof payload.stylesheet !== 'string' || !payload.stylesheet ||

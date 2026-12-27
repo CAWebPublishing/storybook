@@ -66,6 +66,7 @@ const REACT_ATTR_MAP = {
 const INTERPOLATION_RE = /\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}/g;
 const SINGLE_INTERPOLATION_RE = /^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;
 
+/** Check whether a target directory is inside a configured component root. */
 function isInsideAllowedRoot(targetDir, roots) {
   const resolved = path.resolve(targetDir);
   return roots.some(
@@ -73,6 +74,7 @@ function isInsideAllowedRoot(targetDir, roots) {
   );
 }
 
+/** Send a JSON response without allowing caches to retain editor state. */
 function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json');
@@ -80,6 +82,7 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+/** Parse a request body as JSON. */
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -97,11 +100,13 @@ function readBody(req) {
   });
 }
 
+/** Read a JSON file, treating a missing file as empty metadata. */
 function readJsonSafe(filePath) {
   if (!fs.existsSync(filePath)) return {};
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
+/** Return metadata keys without the special root `attrs` entry. */
 function getAttributeKeys(attributes = {}) {
   if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) {
     return [];
@@ -109,6 +114,7 @@ function getAttributeKeys(attributes = {}) {
   return Object.keys(attributes).filter((key) => key !== 'attrs');
 }
 
+/** Convert a component directory slug into a JSX component name. */
 function toPascalCase(slug = '') {
   return slug
     .split('-')
@@ -117,6 +123,7 @@ function toPascalCase(slug = '') {
     .join('');
 }
 
+/** Escape text content for safe inclusion in generated HTML. */
 function escapeHtml(value = '') {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -124,15 +131,18 @@ function escapeHtml(value = '') {
     .replace(/>/g, '&gt;');
 }
 
+/** Escape text and quotes for safe inclusion in a quoted HTML attribute. */
 function escapeAttr(value = '') {
   return escapeHtml(value).replace(/"/g, '&quot;');
 }
 
+/** Map an HTML attribute name to its React DOM property spelling. */
 function toReactAttrName(name) {
   const lower = name.trim().toLowerCase();
   return REACT_ATTR_MAP[lower] || name.trim();
 }
 
+/** Serialize a style object as a CSS declaration list. */
 function formatStyleObject(styleObj) {
   return Object.entries(styleObj)
     .filter(([, val]) => val !== undefined && val !== null && String(val).trim() !== '')
@@ -143,6 +153,7 @@ function formatStyleObject(styleObj) {
     .join('; ');
 }
 
+/** Format one custom attribute for generated HTML, handling boolean attributes. */
 function formatHtmlAttrPart(rawName, rawVal) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
@@ -159,6 +170,7 @@ function formatHtmlAttrPart(rawName, rawVal) {
   return `${name}="${escapeAttr(String(rawVal ?? ''))}"`;
 }
 
+/** Format one custom attribute as JSX source with value interpolation. */
 function formatJsxHtmlAttr(rawName, rawVal) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
@@ -198,6 +210,7 @@ function formatJsxHtmlAttr(rawName, rawVal) {
   return `${jsxName}=${JSON.stringify(strVal)}`;
 }
 
+/** Render one element node and its descendants as formatted HTML. */
 export function renderNodeToHtml(node, depth = 0, attributes = {}) {
   const indent = '  '.repeat(depth);
   const tag = node.tag.trim().toLowerCase();
@@ -253,6 +266,7 @@ export function renderNodeToHtml(node, depth = 0, attributes = {}) {
   return lines.join('\n');
 }
 
+/** Render one element node and its descendants as JSX source. */
 function renderNodeToJsx(
   node,
   attributes = {},
@@ -366,6 +380,7 @@ function renderNodeToJsx(
   return lines.join('\n');
 }
 
+/** Generate a React component source file from element and attribute metadata. */
 export function renderElementsToJsx(slug, elements, attributes = {}) {
   const componentName = toPascalCase(slug) || 'Component';
   const tagBindings = [];
@@ -398,6 +413,7 @@ ${body}
 `;
 }
 
+/** Create the default single-root element tree for a component directory. */
 function getDefaultElements(dir) {
   const slug = path.basename(dir);
   return [
@@ -414,6 +430,11 @@ function getDefaultElements(dir) {
   ];
 }
 
+/**
+ * Register the element tree read and save endpoints for the Storybook builder.
+ * @param {object} app Storybook middleware router.
+ * @param {object} [options={}] Consumer project options.
+ */
 export function registerElementsMiddleware(app, options = {}) {
   const { rootDir, roots } = resolveProjectOptions(options);
   app.get('/__caweb/elements', (req, res) => {

@@ -5,6 +5,7 @@ import { resolveProjectOptions } from '../options.js';
 
 const STORY_FILE = /\.stories\.(?:[cm]?[jt]sx?)$/i;
 
+/** Find story files under a configured story root. */
 function storyFiles(root) {
   if (!fs.existsSync(root)) return [];
   return fs.readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
@@ -14,6 +15,7 @@ function storyFiles(root) {
   });
 }
 
+/** Read the static string or numeric name of a TypeScript property. */
 function propertyName(name) {
   if (!name) return null;
   if (ts.isComputedPropertyName(name)) {
@@ -26,6 +28,7 @@ function propertyName(name) {
     : null;
 }
 
+/** Remove TypeScript and parenthesized wrappers around an expression. */
 function unwrap(expression) {
   let node = expression;
   while (node && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) ||
@@ -35,6 +38,7 @@ function unwrap(expression) {
   return node;
 }
 
+/** Locate the property separator comma within a source range. */
 function commaBetween(source, start, end) {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, source.slice(start, end));
   while (scanner.scan() !== ts.SyntaxKind.EndOfFileToken) {
@@ -43,6 +47,7 @@ function commaBetween(source, start, end) {
   throw new Error('Unable to locate an object property separator.');
 }
 
+/** Add source edits that remove selected object properties without reformatting. */
 function removeProperties(source, sourceFile, object, indexes, edits) {
   if (!indexes.length) return;
   const removed = new Set(indexes);
@@ -67,6 +72,7 @@ function removeProperties(source, sourceFile, object, indexes, edits) {
   }
 }
 
+/** Resolve the supported relative and project-alias import forms used by stories. */
 function resolveStoryImport(storyPath, specifier, options) {
   if (specifier.startsWith('.')) return path.resolve(path.dirname(storyPath), specifier);
   if (specifier.startsWith('@src/')) return path.resolve(options.srcDir, specifier.slice(5));
@@ -74,6 +80,7 @@ function resolveStoryImport(storyPath, specifier, options) {
   return null;
 }
 
+/** Check whether a story belongs to or imports the component being edited. */
 function importsTarget(sourceFile, storyPath, componentDir, options) {
   if (path.dirname(storyPath) === componentDir) return true;
   return sourceFile.statements.some((statement) => {
@@ -85,6 +92,7 @@ function importsTarget(sourceFile, storyPath, componentDir, options) {
   });
 }
 
+/** Remove a deleted attribute from statically analyzable story args and argTypes. */
 function cleanStory(source, sourceFile, storyPath, componentDir, key, options) {
   const bindings = new Map();
   const importedJson = new Map();
@@ -142,6 +150,7 @@ function cleanStory(source, sourceFile, storyPath, componentDir, key, options) {
     throw new Error(`Cannot safely update dynamic args or argTypes in ${storyPath}; update the story manually before deleting "${key}".`);
   };
 
+  /** Remove the target key from a statically analyzable args or argTypes expression. */
   function cleanMap(expression) {
     const node = unwrap(expression);
     if (!node) return unsupported();
@@ -189,6 +198,7 @@ function cleanStory(source, sourceFile, storyPath, componentDir, key, options) {
     return unsupported();
   }
 
+  /** Follow exported story objects and clean their args and argTypes maps. */
   function cleanStoryObject(expression, fromSpread = false) {
     const node = unwrap(expression);
     if (!node || seenStories.has(node)) return;
@@ -245,6 +255,7 @@ function cleanStory(source, sourceFile, storyPath, componentDir, key, options) {
     }
   }
 
+  /** Reject edits when a changed binding is also used by unrelated story code. */
   function checkSharedBindings(node) {
     if (ts.isIdentifier(node) && modifiedBindings.has(node.text) &&
         !allowedMapReferences.has(node) &&
@@ -264,6 +275,14 @@ function cleanStory(source, sourceFile, storyPath, componentDir, key, options) {
   return output;
 }
 
+/**
+ * Prepare story-file edits needed when an attribute is deleted.
+ * @param {string} componentDir Component directory whose attribute was deleted.
+ * @param {string[]} roots Directories to search for stories.
+ * @param {string} key Deleted attribute key.
+ * @param {object} [projectOptions={}] Consumer project path options.
+ * @returns {{path: string, original: string, content: string}[]} Proposed story edits.
+ */
 export function prepareStoryAttributeCleanup(componentDir, roots, key, projectOptions = {}) {
   const options = resolveProjectOptions(projectOptions);
   const changes = [];
