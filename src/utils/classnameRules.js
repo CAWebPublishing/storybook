@@ -2,8 +2,10 @@ import { interpolateWithArgs, interpolatedTextExpression } from './interpolation
 
 const RULE_KEYS = new Set(['attr', 'when', 'notWhen', 'class', 'template']);
 const VISIBILITY_KEYS = new Set(['attr', 'when', 'notWhen']);
+/** Test own-property presence so explicitly supplied falsy values remain valid. */
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
+/** Validate the supported comparison operands for a conditional rule. */
 function validateConditions(rule, label) {
   if (!has(rule, 'when') && !has(rule, 'notWhen')) {
     return `${label} requires when or notWhen.`;
@@ -19,6 +21,7 @@ function validateConditions(rule, label) {
   return null;
 }
 
+/** Validate a visibility condition and, when supplied, its referenced attribute. */
 export function validateVisibilityRule(rule, attributeKeys) {
   if (rule === undefined) return null;
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
@@ -36,6 +39,7 @@ export function validateVisibilityRule(rule, attributeKeys) {
   return validateConditions(rule, 'visibility');
 }
 
+/** Evaluate a conditional rule against current values. */
 export function matchesCondition(rule, values = {}, attributeKey = null) {
   const value = values[rule.attr ?? attributeKey];
   return value !== undefined && value !== null &&
@@ -43,6 +47,7 @@ export function matchesCondition(rule, values = {}, attributeKey = null) {
     (!has(rule, 'notWhen') || value !== rule.notWhen);
 }
 
+/** Build a JavaScript expression equivalent to `matchesCondition`. */
 export function conditionExpression(rule, attributeKey = null) {
   const value = `values[${JSON.stringify(rule.attr ?? attributeKey)}]`;
   const conditions = [`${value} != null`];
@@ -51,6 +56,7 @@ export function conditionExpression(rule, attributeKey = null) {
   return conditions.join(' && ');
 }
 
+/** Validate static and conditional class-name declarations. */
 export function validateClassnames(classnames, { root = false, allowAttr = false } = {}) {
   if (typeof classnames === 'string') {
     return classnames.trim() ? null : 'classnames must not be empty.';
@@ -89,6 +95,7 @@ export function validateClassnames(classnames, { root = false, allowAttr = false
   return null;
 }
 
+/** Validate element class rules against their controlling attribute bindings. */
 export function validateElementClassnames(classnames, classBind, bind, attributeKeys) {
   const error = validateClassnames(classnames, { allowAttr: true });
   if (error) return error;
@@ -107,6 +114,7 @@ export function validateElementClassnames(classnames, classBind, bind, attribute
   return null;
 }
 
+/** Resolve class rules to their current rendered class-name strings. */
 export function evaluateClassnames(classnames, values = {}, attributeKey = null, { interpolateStatic = false } = {}) {
   const rules = Array.isArray(classnames) ? classnames : classnames ? [classnames] : [];
   return rules.flatMap((rule) => {
@@ -121,6 +129,7 @@ export function evaluateClassnames(classnames, values = {}, attributeKey = null,
   });
 }
 
+/** Convert class rules into source expressions for generated components. */
 export function collectClassnameExpressions(classnames, attributeKey = null, { interpolateStatic = false } = {}) {
   const rules = Array.isArray(classnames) ? classnames : classnames ? [classnames] : [];
   return rules.map((rule) => {

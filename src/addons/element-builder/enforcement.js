@@ -23,6 +23,7 @@ const NON_CONTENT_CONTROLS = new Set([
   'file', 'object', 'boolean', 'check', 'inline-check', 'multi-select',
 ]);
 
+/** Validate a custom HTML attribute name and reject reserved builder-owned names. */
 export function validateHtmlAttrName(rawName) {
   const name = String(rawName || '').trim();
   if (!name) return null;
@@ -35,33 +36,39 @@ export function validateHtmlAttrName(rawName) {
   return null;
 }
 
+/** Check whether a dynamic tag is a valid, non-void HTML element name. */
 function isBoundTag(value) {
   if (typeof value !== 'string') return false;
   const tag = value.trim().toLowerCase();
   return VALID_TAG_RE.test(tag) && !VOID_TAGS.has(tag);
 }
 
+/** Resolve a dynamic tag value, falling back when it is invalid. */
 export function resolveTagName(fallbackTag, dynamicValue) {
   const fallback = String(fallbackTag || 'div').trim().toLowerCase();
   return isBoundTag(dynamicValue) ? dynamicValue.trim().toLowerCase() : fallback;
 }
 
+/** Generate the runtime expression used to resolve a bound HTML tag safely. */
 export function boundTagExpression(fallbackTag, key) {
   const value = `values[${JSON.stringify(key)}]`;
   const tag = `${value}.trim().toLowerCase()`;
   return `typeof ${value} === 'string' && /${VALID_TAG_RE.source}/.test(${tag}) && !${JSON.stringify([...VOID_TAGS])}.includes(${tag}) ? ${tag} : ${JSON.stringify(fallbackTag)}`;
 }
 
+/** Normalize attribute metadata or a key list into a list of valid keys. */
 function attributeKeys(attributes) {
   if (attributes === undefined) return undefined;
   return Array.isArray(attributes) ? attributes : Object.keys(attributes).filter((key) => key !== 'attrs');
 }
 
+/** Choose the explicit metadata binding, falling back to the content binding. */
 export function getMetadataBindingKey(node) {
   const explicit = typeof node?.metadataBind === 'string' ? node.metadataBind.trim() : '';
   return explicit || (typeof node?.bind === 'string' ? node.bind.trim() : '');
 }
 
+/** Validate content, tag, class, and metadata bindings against attributes and args. */
 export function validateBindings(node, attributes, args) {
   const keys = attributeKeys(attributes);
   for (const field of ['bind', 'tagBind', 'classBind', 'metadataBind']) {
@@ -105,6 +112,7 @@ export function validateBindings(node, attributes, args) {
   return null;
 }
 
+/** Validate an element node and its descendants, returning the first error. */
 export function validateNode(node, nodePath = 'root', attributes, args) {
   if (!node || typeof node !== 'object' || Array.isArray(node)) {
     return `${nodePath} must be an object.`;
@@ -156,6 +164,7 @@ export function validateNode(node, nodePath = 'root', attributes, args) {
   return null;
 }
 
+/** Validate nodes before save and normalize their custom HTML attribute names. */
 export function sanitizeNodesForSave(nodes = [], attributes, args) {
   const errors = [];
   const cleaned = nodes.map((node, index) => {
@@ -166,6 +175,7 @@ export function sanitizeNodesForSave(nodes = [], attributes, args) {
   return { nodes: cleaned, errors };
 }
 
+/** Trim custom HTML attribute names recursively before persistence. */
 function normalizeHtmlAttrs(node) {
   return {
     ...node,
@@ -175,6 +185,7 @@ function normalizeHtmlAttrs(node) {
   };
 }
 
+/** Remove invalid bindings and rules from a copy of the tree used for previews. */
 export function previewableElements(nodes, attributes, args) {
   const keys = attributeKeys(attributes);
   return nodes.map((node) => {

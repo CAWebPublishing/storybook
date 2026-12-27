@@ -41,6 +41,7 @@ const PANEL_ID = `${ADDON_ID}/panel`;
 const deletedAttributesByDir = new Map();
 export { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT } from '../shared/events.js';
 
+/** Count editable attribute definitions, excluding the special root attrs entry. */
 function countAttributes(attributes = {}) {
   if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) {
     return 0;
@@ -48,6 +49,7 @@ function countAttributes(attributes = {}) {
   return Object.keys(attributes).filter((k) => k !== 'attrs').length;
 }
 
+/** Notify other builder panels that attribute metadata has changed. */
 function emitAttributesUpdated(dir, attributes, defaults, order, source) {
   addons.getChannel().emit(ATTRIBUTES_UPDATED_EVENT, {
     componentDir: dir.trim(),
@@ -58,6 +60,7 @@ function emitAttributesUpdated(dir, attributes, defaults, order, source) {
   });
 }
 
+/** Subscribe to updates for one component directory and return the unsubscribe callback. */
 function observeAttributeUpdates(channel, componentDir, onUpdate) {
   const handleUpdate = (payload) => {
     if (typeof payload?.componentDir !== 'string' || payload.componentDir.trim() !== componentDir.trim()) return;
@@ -68,6 +71,7 @@ function observeAttributeUpdates(channel, componentDir, onUpdate) {
   return () => channel.off(ATTRIBUTES_UPDATED_EVENT, handleUpdate);
 }
 
+/** Render the panel title with the current attribute count. */
 function AttributeBuilderTitle() {
   const [count, setCount] = useState(null);
   const baseTitle = builderConfig.panel?.title || 'Attribute Builder';
@@ -111,6 +115,7 @@ function AttributeBuilderTitle() {
   );
 }
 
+/** Render the attribute editor and coordinate its persisted and preview state. */
 function AttributeBuilderPanel() {
   const api = useStorybookApi();
   const story = api.getCurrentStoryData();

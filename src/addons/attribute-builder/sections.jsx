@@ -6,7 +6,9 @@ import { validateClassnames } from '../../utils/classnameRules.js';
 import { ClassnamesEditor } from '../shared/ClassnamesEditor.jsx';
 import { fieldStyle, inputStyle, fieldsetStyle, legendStyle } from './styles.js';
 
+/** Read field metadata from the builder configuration. */
 const fieldMeta = (name) => builderConfig.fields?.[name] || {};
+/** Read configured section metadata or use its enabled default. */
 const sectionMeta = (name) =>
   builderConfig.sections?.[name] || { enabled: true, legend: name };
 
@@ -45,6 +47,7 @@ const DEFAULT_SECTION_BY_FIELD = Object.entries(SECTION_FIELDS).reduce(
   {}
 );
 
+/** Resolve a field's configured section or its built-in fallback. */
 function resolveFieldSection(name) {
   const configured = fieldMeta(name).section;
   if (typeof configured === 'string' && configured.trim() !== '') {
@@ -53,6 +56,7 @@ function resolveFieldSection(name) {
   return DEFAULT_SECTION_BY_FIELD[name] || 'core';
 }
 
+/** Order configured fields first and append any built-in fields not listed there. */
 function getOrderedSectionFields(sectionName) {
   const jsonKeys = Object.keys(builderConfig.fields || {}).filter(
     (name) => resolveFieldSection(name) === sectionName
@@ -72,6 +76,7 @@ function getOrderedSectionFields(sectionName) {
     .map((entry) => entry.name);
 }
 
+/** Render configured choices as option elements. */
 function renderOptions(name) {
   const options = fieldMeta(name).options || [];
   return options.map((opt) => {
@@ -85,6 +90,7 @@ function renderOptions(name) {
   });
 }
 
+/** Render a configured field label with optional required marker and docs link. */
 function FieldHeading({ name, suffix = '', required = false }) {
   const meta = fieldMeta(name);
   const text = `${meta.label || name}${suffix}`;
@@ -124,6 +130,7 @@ function FieldHeading({ name, suffix = '', required = false }) {
   );
 }
 
+/** Render the attribute target selector, including custom-arg editing. */
 function TargetArgField({ form, update, attrKeys }) {
   const [isCustom, setIsCustom] = React.useState(false);
   React.useEffect(() => setIsCustom(false), [form.key]);
@@ -170,6 +177,7 @@ function TargetArgField({ form, update, attrKeys }) {
   );
 }
 
+/** Render the class-name editor and its validation state. */
 function AttributeClassnamesField({ form, update, attrKeys = [] }) {
   const isRoot = form.key === ROOT_ATTRS_KEY;
   let classnames;
@@ -206,6 +214,7 @@ function AttributeClassnamesField({ form, update, attrKeys = [] }) {
   );
 }
 
+/** Render the control appropriate for one configured form field. */
 function renderField(name, form, update, attrKeys = []) {
   const meta = fieldMeta(name);
 
@@ -449,6 +458,7 @@ function renderField(name, form, update, attrKeys = []) {
   );
 }
 
+/** Render an enabled section and its fields as a fieldset. */
 function SectionFieldset({ sectionName, form, update, attrKeys }) {
   const sec = sectionMeta(sectionName);
   if (!sec.enabled) return null;
@@ -462,10 +472,12 @@ function SectionFieldset({ sectionName, form, update, attrKeys }) {
   );
 }
 
+/** Render core attribute fields. */
 export function CoreControlSection({ form, update }) {
   return <SectionFieldset sectionName="core" form={form} update={update} />;
 }
 
+/** Render options and conditional-visibility fields. */
 export function OptionsAndConditionSection({ form, update, attrKeys }) {
   const optSec = sectionMeta('options');
   const condSec = sectionMeta('condition');
@@ -489,14 +501,17 @@ export function OptionsAndConditionSection({ form, update, attrKeys }) {
   );
 }
 
+/** Render validation metadata fields. */
 export function ValidationSection({ form, update }) {
   return <SectionFieldset sectionName="validation" form={form} update={update} />;
 }
 
+/** Render Divi mapping fields. */
 export function DiviMappingSection({ form, update }) {
   return <SectionFieldset sectionName="divi" form={form} update={update} />;
 }
 
+/** Render root and element HTML attribute fields. */
 export function HtmlAttrsSection({ form, update, attrKeys }) {
   return <SectionFieldset sectionName="attrs" form={form} update={update} attrKeys={attrKeys} />;
 }

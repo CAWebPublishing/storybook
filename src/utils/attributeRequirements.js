@@ -1,3 +1,9 @@
+/**
+ * Validate the required fields shared by persisted attribute definitions.
+ * @param {string} key Attribute key to validate.
+ * @param {object} definition Attribute metadata.
+ * @returns {string[]} Validation messages.
+ */
 export function validateAttributeRequirements(key, definition) {
   const errors = [];
   if (typeof key !== 'string' || !key.trim() || key === 'attrs') {

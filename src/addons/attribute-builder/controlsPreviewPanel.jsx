@@ -3,6 +3,7 @@ import { addons, types, useStorybookApi } from 'storybook/manager-api';
 import { CONTROLS_PREVIEW_EVENT } from '../shared/events.js';
 import { saveControlsStory } from './controlsPreview.js';
 
+/** Wrap Storybook's Controls panel to persist pending builder preview values on save. */
 export function ControlsPreviewPanel({ active, renderPanel }) {
   const api = useStorybookApi();
   const storyId = api.getCurrentStoryData()?.id;
@@ -27,6 +28,7 @@ export function ControlsPreviewPanel({ active, renderPanel }) {
   }));
 }
 
+/** Replace the Controls panel renderer with the preview-aware wrapper. */
 export function registerControlsPreviewPanel() {
   const controls = Object.entries(addons.getElements(types.PANEL))
     .find(([, entry]) => entry.paramKey === 'controls');

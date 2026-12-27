@@ -33,6 +33,7 @@ export const targetRowStyle = {
   width: '100%',
 };
 
+/** Create an input style that expands from the supplied base width. */
 export const growInputStyle = (flexBasis) => ({
   ...inputStyle,
   width: 'auto',
@@ -53,6 +54,7 @@ export const treeListStyle = {
   gap: 4,
 };
 
+/** Create a tree row style with indentation and selected-state styling. */
 export const treeNodeButtonStyle = (depth, activeRow) => ({
   textAlign: 'left',
   padding: `4px 8px 4px ${8 + depth * 14}px`,
@@ -100,6 +102,7 @@ export const extraAttrRowStyle = {
   gap: 4,
 };
 
+/** Create an extra-attribute name input style reflecting validation state. */
 export const extraAttrNameInputStyle = (hasError) => ({
   ...inputStyle,
   flex: '1 1 42%',

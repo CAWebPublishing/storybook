@@ -18,6 +18,7 @@ const ALLOWED_VALIDATION_KEYS = new Set([
 ]);
 const ALLOWED_D4_OBJECT_KEYS = new Set(['name', 'expand']);
 
+/** Recursively find component attribute metadata files beneath a configured root. */
 const findAttributeFiles = (dir) => {
   if (!fs.existsSync(dir)) {
     return [];
@@ -35,6 +36,7 @@ const findAttributeFiles = (dir) => {
   return results.sort();
 };
 
+/** Validate an `attrs` block and append contextual errors to the supplied list. */
 const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attributeKeys = [] } = {}) => {
   if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) {
     errors.push(`${contextLabel}: "attrs" must be an object`);
@@ -72,6 +74,7 @@ const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attrib
   }
 };
 
+/** Validate one attributes.json file and return all errors with its relative path. */
 export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {}) => {
   const rel = path.relative(rootDir, filePath);
   const errors = [];
@@ -236,6 +239,7 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
   return errors;
 };
 
+/** Build the JSON Schema definition for component or root HTML attributes. */
 const buildAttrsSchema = ({ root = false } = {}) => ({
   type: 'object',
   properties: {
@@ -275,6 +279,7 @@ const buildAttrsSchema = ({ root = false } = {}) => ({
   additionalProperties: false,
 });
 
+/** Build the JSON Schema describing supported component attribute metadata. */
 export const buildSchema = () => ({
   $schema: 'https://json-schema.org',
   title: 'CAWebPublishing Component Attributes',
@@ -396,6 +401,11 @@ export const buildSchema = () => ({
   },
 });
 
+/**
+ * Generate or check the attributes schema and validate configured component metadata.
+ * @param {object} [options={}] Project paths and optional check mode.
+ * @returns {string} Summary of the generated or validated files.
+ */
 export function generateAttributesSchema(options = {}) {
   const { rootDir, roots, schemaPath } = resolveProjectOptions(options);
   const files = roots.flatMap(findAttributeFiles);

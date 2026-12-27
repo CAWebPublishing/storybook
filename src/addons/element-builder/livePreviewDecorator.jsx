@@ -25,6 +25,7 @@ const VOID_TAGS = new Set([
   'wbr',
 ]);
 
+/** Render one element-tree node as a live React element. */
 function renderLiveNode(node, attributes = {}, values = {}, key = 'root', isRoot = false) {
   if (node.visibility && !matchesCondition(node.visibility, values)) return null;
   const tagBindKey =
@@ -105,6 +106,7 @@ function renderLiveNode(node, attributes = {}, values = {}, key = 'root', isRoot
   return React.createElement(tag, props, ...inner);
 }
 
+/** Display the active element-builder draft in the Storybook preview iframe. */
 export function elementBuilderPreviewDecorator(Story, context) {
   const [draft, setDraft] = useState(null);
 

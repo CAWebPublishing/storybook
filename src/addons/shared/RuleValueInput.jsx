@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { fieldStyle, inputStyle } from './styles.js';
 
+/** Edit a numeric condition while preserving incomplete text as a draft. */
 function NumberRuleValue({ value, onChange }) {
   const [draft, setDraft] = useState(Number.isFinite(value) ? String(value) : '');
   useEffect(() => {
@@ -23,6 +24,7 @@ function NumberRuleValue({ value, onChange }) {
   );
 }
 
+/** Render a typed input for a conditional rule's expected value. */
 export function RuleValueInput({ value, onChange, label }) {
   // JSON-backed drafts represent incomplete numeric values as null.
   const valueType = value === null ? 'number' : typeof value;

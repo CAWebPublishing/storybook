@@ -74,6 +74,7 @@ const ATTRS_CLASSNAMES_DOCS = builderConfig.attrsClassnames || {};
 const livePreviewOwners = new Map();
 const deletedElementsByDir = new Map();
 
+/** Subscribe to story arg changes and return a cleanup callback. */
 function observeStoryArgs(channel, api, storyId, onArgs) {
   const handleUpdate = (event) => {
     if (event.storyId === storyId) onArgs(event.args);
@@ -94,6 +95,7 @@ function observeStoryArgs(channel, api, storyId, onArgs) {
   };
 }
 
+/** Clear a story's live preview only when this builder owns it. */
 function clearLivePreview(channel, storyId, owner) {
   if (livePreviewOwners.get(storyId) === owner.id) {
     livePreviewOwners.delete(storyId);
@@ -103,6 +105,7 @@ function clearLivePreview(channel, storyId, owner) {
   owner.storyId = null;
 }
 
+/** Publish an active dirty draft and listen for iframe readiness requests. */
 function observeLivePreview(channel, storyId, owner, preview) {
   const sendPreview = () => {
     const enabled = preview.active && preview.livePreview && preview.isDirty && preview.elements.length > 0;
@@ -127,6 +130,7 @@ function observeLivePreview(channel, storyId, owner, preview) {
   return () => channel.off(LIVE_PREVIEW_READY_EVENT, handleReady);
 }
 
+/** Fill defaults and recursively normalize persisted element nodes. */
 function normalizeLoadedNodes(nodes = []) {
   return nodes.map((node) => ({
     ...node,
@@ -155,10 +159,12 @@ function normalizeLoadedNodes(nodes = []) {
   }));
 }
 
+/** Build the session-storage key used to remember selection per component. */
 function selectionStorageKey(dir) {
   return `caweb:element-builder:selected:${dir.trim()}`;
 }
 
+/** Render the element tree editor, persistence controls, and live preview. */
 function ElementBuilderPanel({ active }) {
   const api = useStorybookApi();
   const [managerArgs, updateStoryArgs] = useArgs();

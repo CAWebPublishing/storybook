@@ -5,6 +5,7 @@ import { fieldStyle, inputStyle } from './styles.js';
 
 const itemStyle = { display: 'grid', gap: 2 };
 
+/** Edit static and conditional class-name rules. */
 export function ClassnamesEditor({
   entries, onChange, attributeKeys = [], defaultAttribute = '', allowAttributeSelection = true,
   staticPlaceholder = 'class-name or class-{{attrKey}}', validateEntry, readOnly = false,

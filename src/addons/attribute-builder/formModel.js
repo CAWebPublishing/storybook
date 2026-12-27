@@ -3,6 +3,7 @@ import builderConfig from './builder.json';
 
 export const ROOT_ATTRS_KEY = '__root_attrs__';
 
+/** Return valid attribute keys in stored order, followed by any newly added keys. */
 export function getOrderedAttributeKeys(attributes = {}, order = []) {
   return [...new Set([...order, ...Object.keys(attributes)])]
     .filter((key) => typeof key === 'string' && key !== 'attrs' &&
@@ -26,6 +27,7 @@ export const KNOWN_KEYS = new Set([
   'divi',
 ]);
 
+/** Extract a control type from its string, serialized object, or object form. */
 export function extractControlType(controlValue) {
   if (typeof controlValue === 'string') {
     const trimmed = controlValue.trim();
@@ -44,6 +46,7 @@ export function extractControlType(controlValue) {
   return '';
 }
 
+/** Return the configured Divi field type for a control when that type is available. */
 export function resolveDiviTypeForControl(controlValue) {
   const controlType = extractControlType(controlValue);
   const target = builderConfig.controlToDiviType?.[controlType];
@@ -57,10 +60,12 @@ export function resolveDiviTypeForControl(controlValue) {
   return exists ? target : null;
 }
 
+/** Determine whether a form's control edits its default as a boolean. */
 export function isBooleanDefaultField(form) {
   return extractControlType(form.control) === 'boolean';
 }
 
+/** Convert a title segment into a filesystem-friendly lowercase slug. */
 export function slugSegment(value = '') {
   return value
     .trim()
@@ -69,6 +74,7 @@ export function slugSegment(value = '') {
     .replace(/^-|-$/g, '');
 }
 
+/** Infer a component directory from its Storybook title and configured roots. */
 export function guessDirFromTitle(title = '') {
   const options = globalThis.__CAWEB_STORYBOOK_OPTIONS__;
   const roots = options?.roots ?? ['src/components', 'src/semantics'];
@@ -82,6 +88,7 @@ export function guessDirFromTitle(title = '') {
   return options?.defaultDirs?.attributes ?? builderConfig.panel?.defaultDir ?? `${roots[0]}/example`;
 }
 
+/** Parse JSON-like input while leaving ordinary text unchanged. */
 export function parseSmartValue(raw) {
   const trimmed = raw.trim();
   if (trimmed === '') return '';
@@ -103,12 +110,14 @@ export function parseSmartValue(raw) {
   return raw;
 }
 
+/** Format a default value for editing in the attribute form. */
 export function formatSmartValue(value) {
   if (value === undefined) return '';
   if (typeof value === 'string') return value;
   return JSON.stringify(value, null, 2);
 }
 
+/** Format class-name metadata as editable text or multiline JSON. */
 export function formatClassnames(value) {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) {
@@ -119,6 +128,7 @@ export function formatClassnames(value) {
   return '';
 }
 
+/** Parse the editable class, id, and style fields into an attrs object. */
 export function parseAttrsFields(classnamesText, idText, styleText, labelPrefix = 'attrs') {
   const out = {};
   const text = classnamesText.trim();
@@ -149,6 +159,7 @@ export function parseAttrsFields(classnamesText, idText, styleText, labelPrefix 
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** Create a blank attribute form populated with configured field defaults. */
 export function createEmptyForm(
   defaultCategory = builderConfig.panel?.defaultCategory || 'General',
   defaultPriority = ''
@@ -189,11 +200,13 @@ export function createEmptyForm(
   };
 }
 
+/** Create a new attribute form with the next available display priority. */
 export function createNewAttributeForm(defaultCategory, attributes = {}) {
   const priority = String(Object.keys(attributes).filter((key) => key !== 'attrs').length + 1);
   return createEmptyForm(defaultCategory, priority);
 }
 
+/** Convert root HTML attribute metadata into the special root-attrs form. */
 export function rootAttrsToForm(rootAttrs, defaultCategory) {
   const base = createEmptyForm(defaultCategory);
   const a = rootAttrs && typeof rootAttrs === 'object' ? rootAttrs : {};
@@ -207,6 +220,7 @@ export function rootAttrsToForm(rootAttrs, defaultCategory) {
   };
 }
 
+/** Convert the root-attrs form fields back into an attrs object. */
 export function formToRootAttrs(form) {
   return parseAttrsFields(
     form.attrsClassnamesText,
@@ -216,6 +230,7 @@ export function formToRootAttrs(form) {
   );
 }
 
+/** Convert saved attribute metadata and its default into editable form fields. */
 export function attributeToForm(attrKey, def, defaultValue) {
   const f = builderConfig.fields || {};
   const op =
@@ -305,6 +320,7 @@ export function attributeToForm(attrKey, def, defaultValue) {
   };
 }
 
+/** Parse and validate a default value according to its declared data type. */
 function parseDefaultForType(type, raw, controlValue) {
   if (extractControlType(controlValue) === 'boolean') {
     return String(raw).trim().toLowerCase() === 'true';
@@ -337,6 +353,7 @@ function parseDefaultForType(type, raw, controlValue) {
   return raw;
 }
 
+/** Validate and convert form fields into the API's attribute payload. */
 export function formToPayload(form) {
   const definition = {
     ...form.extraFields,

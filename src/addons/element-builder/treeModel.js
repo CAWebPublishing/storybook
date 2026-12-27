@@ -43,12 +43,14 @@ const REACT_ATTR_MAP = {
 
 const SINGLE_INTERPOLATION_RE = /^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;
 
+/** Return which conditional operator is configured on a class rule. */
 export function getClassRuleOperator(rule) {
   const hasWhen = Object.hasOwn(rule, 'when');
   const hasNotWhen = Object.hasOwn(rule, 'notWhen');
   return hasWhen && hasNotWhen ? 'both' : hasWhen ? 'when' : hasNotWhen ? 'notWhen' : '';
 }
 
+/** Switch a class rule's comparison operator while preserving its current value. */
 export function setClassRuleOperator(rule, operator) {
   const { when, notWhen, ...rest } = rule;
   return {
@@ -57,10 +59,12 @@ export function setClassRuleOperator(rule, operator) {
   };
 }
 
+/** Create a client-side identifier for a newly added element node. */
 export function makeNodeId() {
   return `el-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/** Create an empty element node with the builder's default fields. */
 export function createNode(tag = 'div') {
   return {
     id: makeNodeId(),
@@ -79,6 +83,7 @@ export function createNode(tag = 'div') {
   };
 }
 
+/** Flatten a tree into rows carrying depth, parent, and sibling metadata. */
 export function flattenTree(nodes, depth = 0, parentId = null, out = []) {
   nodes.forEach((node, index) => {
     out.push({
@@ -95,6 +100,7 @@ export function flattenTree(nodes, depth = 0, parentId = null, out = []) {
   return out;
 }
 
+/** Find a node by id anywhere in an element tree. */
 export function findNode(nodes, targetId) {
   for (const node of nodes) {
     if (node.id === targetId) return node;
@@ -106,6 +112,7 @@ export function findNode(nodes, targetId) {
   return null;
 }
 
+/** Return a tree with the matching node replaced by the updater result. */
 export function updateNode(nodes, targetId, updater) {
   return nodes.map((node) => {
     if (node.id === targetId) {
@@ -121,6 +128,7 @@ export function updateNode(nodes, targetId, updater) {
   });
 }
 
+/** Append a node at the root or as a child of the given parent. */
 export function appendChildNode(nodes, parentId, child) {
   if (!parentId) {
     return [...nodes, child];
@@ -131,6 +139,7 @@ export function appendChildNode(nodes, parentId, child) {
   }));
 }
 
+/** Remove a node and its descendants from the tree. */
 export function removeNode(nodes, targetId) {
   return nodes
     .filter((node) => node.id !== targetId)
@@ -142,6 +151,7 @@ export function removeNode(nodes, targetId) {
     }));
 }
 
+/** Restore a deleted subtree at its former sibling position when possible. */
 export function restoreNode(nodes, deletion) {
   const { node, parentId, index, beforeId, afterId } = deletion;
   const ids = flattenTree([node]).map((row) => row.node.id);
@@ -155,6 +165,7 @@ export function restoreNode(nodes, deletion) {
     const next = [...siblings];
     const after = next.findIndex((sibling) => sibling.id === afterId);
     const before = next.findIndex((sibling) => sibling.id === beforeId);
+    // Neighbor ids preserve the original position even if other siblings moved during deletion.
     const position = after !== -1 ? after : before !== -1 ? before + 1 : Math.min(index, next.length);
     next.splice(position, 0, node);
     return next;
@@ -164,6 +175,7 @@ export function restoreNode(nodes, deletion) {
     : insert(nodes);
 }
 
+/** Move a node by an offset among its current siblings. */
 export function moveSibling(nodes, targetId, offset) {
   const idx = nodes.findIndex((node) => node.id === targetId);
   if (idx !== -1) {
@@ -201,6 +213,7 @@ const VOID_TAGS = new Set([
   'wbr',
 ]);
 
+/** Convert a hyphenated component slug into a JSX component name. */
 function toPascalCase(slug = '') {
   return slug
     .split('-')
@@ -209,11 +222,13 @@ function toPascalCase(slug = '') {
     .join('');
 }
 
+/** Map HTML attribute spellings to their React DOM property names. */
 function toReactAttrName(name) {
   const lower = name.trim().toLowerCase();
   return REACT_ATTR_MAP[lower] || name.trim();
 }
 
+/** Resolve custom HTML attributes and interpolate their values from Storybook args. */
 export function resolveLiveHtmlAttrs(htmlAttrs = {}, args = {}) {
   const props = {};
   for (const [rawName, rawVal] of Object.entries(htmlAttrs)) {
@@ -236,6 +251,7 @@ export function resolveLiveHtmlAttrs(htmlAttrs = {}, args = {}) {
   return props;
 }
 
+/** Format one custom attribute for an HTML preview, including interpolated values. */
 function formatPreviewHtmlAttr(rawName, rawVal, args = {}) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
@@ -255,6 +271,7 @@ function formatPreviewHtmlAttr(rawName, rawVal, args = {}) {
   return `${name}="${String(interpolated ?? '')}"`;
 }
 
+/** Format one custom attribute as JSX source with React-compatible naming. */
 function formatPreviewJsxHtmlAttr(rawName, rawVal) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
@@ -294,6 +311,7 @@ function formatPreviewJsxHtmlAttr(rawName, rawVal) {
   return `${jsxName}=${JSON.stringify(strVal)}`;
 }
 
+/** Resolve a node's static text and optional content binding against Storybook args. */
 export function resolvePreviewText(node, args = {}) {
   const staticText = interpolateWithArgs(typeof node.text === 'string' ? node.text : '', args);
   const bindKey = typeof node.bind === 'string' ? node.bind.trim() : '';
@@ -308,6 +326,7 @@ export function resolvePreviewText(node, args = {}) {
   return argText || staticText;
 }
 
+/** Render an element tree as HTML using current values and attribute metadata. */
 export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot = true) {
   const safeArgs = typeof args === 'number' ? {} : args || {};
   const safeDepth = typeof args === 'number' ? args : depth;
@@ -385,6 +404,7 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
     .join('\n');
 }
 
+/** Render one element node as JSX source, recursively including its children. */
 function previewNodeJsx(
   node,
   attributes = {},
@@ -496,6 +516,7 @@ function previewNodeJsx(
   return lines.join('\n');
 }
 
+/** Generate a component's JSX source from its current element tree and args. */
 export function previewJsx(slug, nodes, attributes = {}, args = {}) {
   const componentName = toPascalCase(slug) || 'Component';
   const tagBindings = [];

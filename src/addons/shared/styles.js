@@ -48,6 +48,7 @@ export const inputStyle = {
   fontSize: 12,
 };
 
+/** Return the responsive layout style for a row of editor panes. */
 export const panelsRowStyle = (isWide) => ({
   gridColumn: '1 / -1',
   display: 'flex',
@@ -59,12 +60,14 @@ export const panelsRowStyle = (isWide) => ({
   minWidth: 0,
 });
 
+/** Return the responsive style for a fixed-width editor side pane. */
 export const sidePaneStyle = (isWide, width) => ({
   ...fieldsetStyle,
   flex: isWide ? `0 0 ${width}px` : 'none',
   width: isWide ? width : '100%',
 });
 
+/** Return the responsive style for the preview pane. */
 export const previewPaneStyle = (isWide) => ({
   ...fieldsetStyle,
   flex: isWide ? '1 1 0%' : 'none',
@@ -79,6 +82,7 @@ export const previewTabsStyle = {
   gap: 6,
 };
 
+/** Return tab button styles reflecting whether the tab is selected. */
 export const previewTabButtonStyle = (isActive) => ({
   fontWeight: isActive ? 700 : 400,
 });

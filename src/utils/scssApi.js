@@ -7,14 +7,18 @@ import * as sass from 'sass';
 import postcss from 'postcss';
 import { SourceMapConsumer } from 'source-map-js';
 
+/** Check whether a resolved file is nested under a directory. */
 const inside = (parent, child) => child.startsWith(`${parent}${path.sep}`);
+/** Compute the content revision used to reject stale stylesheet saves. */
 const revision = (source) => createHash('sha256').update(source).digest('hex');
 const require = createRequire(import.meta.url);
 
+/** Create an HTTP error carrying its response status. */
 function error(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
+/** Resolve a component stylesheet and enforce the configured directory boundaries. */
 function resolveTarget(componentDir, roots) {
   if (typeof componentDir !== 'string' || !componentDir.trim()) throw error(400, 'componentDir is required.');
   const dir = path.resolve(componentDir);
@@ -47,6 +51,7 @@ function resolveTarget(componentDir, roots) {
   return file;
 }
 
+/** Return Sass partial, import, and index filenames to try for an import. */
 function sassCandidates(base, fromImport) {
   const dir = path.dirname(base);
   const name = path.basename(base);
@@ -68,6 +73,11 @@ function sassCandidates(base, fromImport) {
   return candidates;
 }
 
+/**
+ * Compile a SCSS draft with project imports and rewrite local asset URLs for preview.
+ * @param {{entry: string, target: string, source: string, loadPaths: string[]}} options Compile inputs.
+ * @returns {Promise<string>} Compiled CSS.
+ */
 export async function compilePreview({ entry, target, source, loadPaths }) {
   const toVirtual = (file) => new URL(pathToFileURL(file).href.replace(/^file:/, 'caweb:'));
   const toPath = (url) => fileURLToPath(new URL(url.href.replace(/^caweb:/, 'file:')));
@@ -143,6 +153,7 @@ export async function compilePreview({ entry, target, source, loadPaths }) {
   return css.toString();
 }
 
+/** Parse a bounded request body as JSON, returning an HTTP error for invalid input. */
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -166,6 +177,7 @@ function readBody(req) {
   });
 }
 
+/** Send a JSON response without retaining editor data in caches. */
 function send(res, status, data) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
@@ -173,6 +185,11 @@ function send(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+/**
+ * Register secure stylesheet read, preview, save, and asset endpoints.
+ * @param {object} router Storybook middleware router.
+ * @param {object} [options] Consumer paths used by Sass compilation and asset serving.
+ */
 export function registerScssMiddleware(router, {
   rootDir = process.cwd(),
   roots = [path.resolve('src/components'), path.resolve('src/semantics')],

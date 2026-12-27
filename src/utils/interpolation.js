@@ -1,5 +1,6 @@
 export const INTERPOLATION_RE = /\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}/g;
 
+/** Replace `{{name}}` placeholders with values from the current Storybook args. */
 export function interpolateWithArgs(rawVal, args = {}) {
   const str = String(rawVal ?? '');
   return str.replace(INTERPOLATION_RE, (_, key) =>
@@ -7,6 +8,7 @@ export function interpolateWithArgs(rawVal, args = {}) {
   );
 }
 
+/** Convert interpolated text into a JavaScript template literal expression. */
 export function interpolatedTextExpression(text) {
   if (!text.match(INTERPOLATION_RE)) return null;
   // Escape literal template syntax before inserting expressions for placeholders.

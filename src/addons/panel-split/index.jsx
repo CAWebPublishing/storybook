@@ -48,6 +48,7 @@ const DEFAULT_SPLIT = {
   ratio: builderConfig.panel?.defaultRatio ?? 50,
 };
 
+/** Resolve a readable panel title from Storybook metadata or its addon id. */
 function resolveTitleText(rawTitle, id, domLabel = '') {
   if (typeof rawTitle === 'string' && rawTitle.trim()) {
     return rawTitle.trim();
@@ -65,6 +66,7 @@ function resolveTitleText(rawTitle, id, domLabel = '') {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
+/** Read registered panel entries, optionally including the split panel itself. */
 function getRegisteredPanels({ includeSplit = false } = {}) {
   const map = addons.getElements(types.PANEL) || {};
   return Object.entries(map)
@@ -76,6 +78,7 @@ function getRegisteredPanels({ includeSplit = false } = {}) {
     }));
 }
 
+/** Filter panel entries that are disabled for the current story. */
 function getPopoutPanels(api, includeSplit) {
   const story = api.getCurrentStoryData();
   const parameters = story?.parameters;
@@ -87,10 +90,12 @@ function getPopoutPanels(api, includeSplit) {
   });
 }
 
+/** Keep the requested popout panel selected, falling back to an available panel. */
 function resolvePopoutSelection(panels, selectedPanel) {
   return panels.find((panel) => panel.id === selectedPanel)?.id || panels[0]?.id || selectedPanel;
 }
 
+/** Match a Storybook tab element to its registered panel entry. */
 function matchPanelByTabButton(btn, panels) {
   const domId = btn.getAttribute('id') || '';
   const controls = btn.getAttribute('aria-controls') || '';
@@ -107,6 +112,7 @@ function matchPanelByTabButton(btn, panels) {
   );
 }
 
+/** Read persisted split-panel state, using defaults if storage is unavailable. */
 function readSavedSplit() {
   try {
     const parsed = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) || 'null');
@@ -123,6 +129,7 @@ function readSavedSplit() {
   return { ...DEFAULT_SPLIT };
 }
 
+/** Persist split-panel state for the current browser session. */
 function writeSavedSplit(next) {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -131,6 +138,7 @@ function writeSavedSplit(next) {
   }
 }
 
+/** Determine whether Storybook's docked panel is currently visible. */
 function isDockedPanelVisible(api) {
   const layoutState = api.getLayoutState?.();
   if (typeof layoutState?.showPanel === 'boolean') {
@@ -148,6 +156,7 @@ function isDockedPanelVisible(api) {
   return rect.width > 0 && rect.height > 0;
 }
 
+/** Synchronize docked panel visibility using the available Storybook API methods. */
 function setDockedPanelVisible(api, visible) {
   if (typeof api.setOptions === 'function') {
     api.setOptions({ showPanel: visible });
@@ -157,6 +166,7 @@ function setDockedPanelVisible(api, visible) {
   }
 }
 
+/** Copy stylesheets into the popout document, including Emotion's CSSOM rules. */
 function syncHeadStyles(sourceDoc, targetDoc) {
   targetDoc.head.querySelectorAll('[data-caweb-copied-style]').forEach((el) => el.remove());
   sourceDoc.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
@@ -170,6 +180,7 @@ function syncHeadStyles(sourceDoc, targetDoc) {
   });
 }
 
+/** Prepare the popup document and return its panel mount node. */
 function preparePopoutDocument(popup, titleText) {
   const doc = popup.document;
   doc.title = `${titleText} — Storybook`;
@@ -193,6 +204,7 @@ function preparePopoutDocument(popup, titleText) {
   return root;
 }
 
+/** Render a registered panel when its entry provides a renderer. */
 function PaneHost({ entry, active }) {
   if (typeof entry?.render !== 'function') {
     return null;
@@ -200,6 +212,7 @@ function PaneHost({ entry, active }) {
   return entry.render({ active });
 }
 
+/** Place the popout control beside Storybook's native panel controls. */
 function placePopoutButton(container, root) {
   const positionButton = root?.querySelector('button[aria-label^="Move addon panel to "]');
   const closeButton = root?.querySelector('button[aria-label="Close addon panel"]');
@@ -215,6 +228,7 @@ function placePopoutButton(container, root) {
   }
 }
 
+/** Add a popout button to Storybook's panel toolbar. */
 function PanelPopoutButton() {
   const api = useStorybookApi();
   const [container, setContainer] = useState(null);
@@ -257,6 +271,7 @@ function PanelPopoutButton() {
   );
 }
 
+/** Render the panel context menu for splitting, popping out, or docking panels. */
 function SplitContextMenu({ targetDocument = document, onOpenSplit, onDockBack }) {
   const api = useStorybookApi();
   const [menu, setMenu] = useState(null);
@@ -366,6 +381,7 @@ function SplitContextMenu({ targetDocument = document, onOpenSplit, onDockBack }
   );
 }
 
+/** Render available addon panels as tabs inside the popout window. */
 function PopoutTabs({ panels, selectedPanel, onSelect, onDockBack }) {
   return (
     <StatelessTabsView
@@ -397,6 +413,7 @@ function PopoutTabs({ panels, selectedPanel, onSelect, onDockBack }) {
   );
 }
 
+/** Manage the popout window lifecycle and restore docked panel state. */
 function PopoutManager() {
   const api = useStorybookApi();
   const popupRef = useRef(null);
@@ -472,6 +489,7 @@ function PopoutManager() {
     if (!popout?.popup) return undefined;
     const { popup } = popout;
 
+    /** Restore the docked panel when the popup is closed by the user. */
     const cleanupClosed = () => {
       if (!activePopoutRef.current) return;
       const panelId = resolvePopoutSelection(
@@ -563,6 +581,7 @@ function PopoutManager() {
   );
 }
 
+/** Render two addon panels side-by-side with resize and popout controls. */
 function SplitViewPanel({ active, isPopout = false, onRequestClose }) {
   const api = useStorybookApi();
   const [split, setSplit] = useState(readSavedSplit);

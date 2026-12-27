@@ -2,9 +2,11 @@
 const HEADER_RE = /^(?:Hide|Show)\s+(\u200B+)/;
 const ERROR_ATTR = 'data-caweb-control-error';
 
+/** Normalize control labels to match names independently of whitespace markers. */
 const normalizeLabel = (text = '') =>
   text.replace(/\u200B/g, '').replace(/\s+/g, ' ').trim();
 
+/** Read a section's priority from the zero-width-space prefix in its heading. */
 const getHeaderPriority = (node) => {
   const buttons = node.querySelectorAll('button');
   for (const btn of buttons) {
@@ -16,6 +18,7 @@ const getHeaderPriority = (node) => {
   return null;
 };
 
+/** Set an important inline style only when its value or priority has changed. */
 const setImportant = (el, prop, value) => {
   if (
     el.style.getPropertyValue(prop) !== value ||
@@ -27,6 +30,7 @@ const setImportant = (el, prop, value) => {
 
 let observer;
 
+/** Mark matching controls rows and show their current validation messages. */
 const highlightInvalidControls = () => {
   const errors = window.__CAWEB_CONTROL_ERRORS__ || {};
   const errorEntries = Object.entries(errors);
@@ -90,6 +94,7 @@ const highlightInvalidControls = () => {
   });
 };
 
+/** Apply the controls layout and validation state after Storybook updates its DOM. */
 const syncControlsPanel = () => {
   observer.disconnect();
 

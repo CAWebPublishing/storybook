@@ -1,7 +1,9 @@
 // .storybook/utils/buildArgTypes.js
+/** Return component attributes without the special root `attrs` definition. */
 const getAttributeEntries = (attributes = {}) =>
   Object.entries(attributes).filter(([key]) => key !== 'attrs');
 
+/** Sort metadata entries by their configured display priority. */
 const sortByPriority = (entries) =>
   [...entries].sort(
     ([, a], [, b]) =>
@@ -9,6 +11,7 @@ const sortByPriority = (entries) =>
       (b?.priority ?? Number.MAX_SAFE_INTEGER)
   );
 
+/** Encode each category's earliest priority as a sort marker for Storybook. */
 const buildCategoryPrefixMap = (attributes = {}) => {
   const minPriorityByCategory = new Map();
 
@@ -31,6 +34,7 @@ const buildCategoryPrefixMap = (attributes = {}) => {
   return prefixMap;
 };
 
+/** Order controls by priority and align args with the same ordered keys. */
 export function applyPriorityOrder(rawArgTypes, rawArgs = {}) {
   const sortedEntries = sortByPriority(Object.entries(rawArgTypes));
   const argTypes = Object.fromEntries(sortedEntries);
@@ -50,6 +54,7 @@ export function applyPriorityOrder(rawArgTypes, rawArgs = {}) {
   return { argTypes, args };
 }
 
+/** Convert attribute metadata into Storybook control definitions. */
 export const buildArgTypes = (attributes = {}, defaultAttributes = {}) => {
   const rawArgTypes = {};
   const categoryPrefixes = buildCategoryPrefixMap(attributes);
@@ -140,6 +145,7 @@ export const buildArgTypes = (attributes = {}, defaultAttributes = {}) => {
   return applyPriorityOrder(rawArgTypes).argTypes;
 };
 
+/** Build initial Storybook args, including hidden mirror args for `includes` rules. */
 export const buildArgs = (attributes = {}, defaultAttributes = {}) => {
   const rawArgs = { ...defaultAttributes };
   const filteredAttributes = Object.fromEntries(getAttributeEntries(attributes));
