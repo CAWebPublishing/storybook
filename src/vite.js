@@ -1,14 +1,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Handlebars from 'handlebars';
-import parse5 from 'parse5';
+import * as parse5 from 'parse5';
 import { mergeConfig } from 'vite';
 import { resolveProjectOptions } from './options.js';
 
+/**
+ * Expand source-root-relative HTML includes and render optional Handlebars locals.
+ *
+ * @param {string} source HTML source.
+ * @param {string} rootDir Consumer source root.
+ * @param {Set<string>} activeFiles Real paths in the current include chain.
+ * @param {(file: string) => void} addWatchFile Registers files for rebuilds.
+ * @param {string} resourcePath Current HTML file path, used in diagnostics.
+ * @returns {string} HTML with all nested includes expanded.
+ * @throws {Error} If an include is malformed, missing, circular, or has invalid locals.
+ */
 function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resourcePath) {
   const tree = parse5.parseFragment(source, { sourceCodeLocationInfo: true });
   const includes = [];
 
+  /**
+   * Collect outer include ranges; nested includes are handled during recursion.
+   *
+   * @param {import('parse5').DefaultTreeAdapterMap['node']} node Parsed HTML node.
+   * @returns {void}
+   */
   function collect(node) {
     if (node.tagName === 'include') {
       const location = node.sourceCodeLocation;
@@ -37,6 +54,7 @@ function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resource
     if (!attributes.src) throw new Error(`Include requires a src in ${resourcePath}.`);
     const file = path.resolve(rootDir, attributes.src);
     if (!fs.existsSync(file)) {
+      // Watch missing includes so creating the file triggers another transform.
       addWatchFile(file);
       throw new Error(`Included file not found: ${file}`);
     }
@@ -58,6 +76,7 @@ function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resource
       }
       content = Handlebars.compile(content)(data);
     }
+    // Track the active recursion path without preventing a file being included twice.
     const nextActive = new Set(activeFiles);
     nextActive.add(realFile);
     result += source.slice(previous, start) +
@@ -67,10 +86,23 @@ function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resource
   return result + source.slice(previous);
 }
 
+/**
+ * Create the Vite plugin that exposes HTML includes and Markdown as source modules.
+ *
+ * @param {string} rootDir Consumer source root used to resolve HTML includes.
+ * @returns {import('vite').Plugin} Source module transform plugin.
+ */
 function createSourceModulePlugin(rootDir) {
   return {
     name: 'caweb-storybook-source-modules',
     enforce: 'pre',
+    /**
+     * Transform HTML and Markdown imports while leaving raw and other modules untouched.
+     *
+     * @param {string} source Module source.
+     * @param {string} id Vite module identifier, potentially with a query string.
+     * @returns {{code: string} | null} Transformed module or null when unhandled.
+     */
     transform(source, id) {
       const [filename, query = ''] = id.split('?');
       if (/(?:^|&)raw(?:&|$)/.test(query)) return null;
@@ -90,6 +122,13 @@ function createSourceModulePlugin(rootDir) {
   };
 }
 
+/**
+ * Add CAWeb's Vite plugin, shared aliases, and Sass load paths to Storybook.
+ *
+ * @param {import('vite').UserConfig} config Existing Storybook Vite configuration.
+ * @param {object} [options={}] Consumer project options.
+ * @returns {Promise<import('vite').UserConfig>} Merged Vite configuration.
+ */
 export async function viteFinal(config, options = {}) {
   const paths = resolveProjectOptions(options);
   return mergeConfig(config, {

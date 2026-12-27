@@ -5,7 +5,7 @@ preview decorators, development middleware, and component metadata schemas.
 
 ## Compatibility and dependencies
 
-The initial supported stack is Storybook 11.0.x, React 18/19, and Vite 6.3 or
+The supported stack is Storybook 11.1.x, React 18/19, and Vite 6.3 or
 newer. Storybook, its React/Vite framework, React/ReactDOM, and Vite are peers.
 React and Storybook are external to the compiled browser entries; this package
 does not bundle a second copy.
@@ -15,7 +15,7 @@ components, stories, header/footer, scripts, or styles.
 
 ```bash
 npm install --save-dev @caweb/storybook vite \
-  storybook@11.0.8 @storybook/react-vite@11.0.8
+  storybook@11.1.0 @storybook/react-vite@11.1.0
 ```
 
 React/ReactDOM must also be installed by the consuming project.
