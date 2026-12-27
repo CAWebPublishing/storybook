@@ -90,25 +90,53 @@ export function createMainConfig(config, { rootDir, configDir }) {
   };
 }
 
+function isProcessRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    if (error.code === 'EPERM') return true;
+    throw error;
+  }
+}
+
+function preserveStorybookLock(directory, rootDir) {
+  const generatedLock = path.join(directory, 'storybook.lock');
+  const projectLock = path.join(rootDir, 'storybook.lock');
+  if (!fs.existsSync(generatedLock)) return;
+
+  const contents = fs.readFileSync(generatedLock);
+  if (!fs.existsSync(projectLock) || !contents.equals(fs.readFileSync(projectLock))) {
+    fs.copyFileSync(generatedLock, projectLock);
+  }
+}
+
+function removeBridge(directory, rootDir) {
+  try {
+    preserveStorybookLock(directory, rootDir);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function removeStaleBridges(bridgeRoot, rootDir) {
+  for (const entry of fs.readdirSync(bridgeRoot, { withFileTypes: true })) {
+    const match = entry.isDirectory() && /^run-(\d+)-/.exec(entry.name);
+    if (!match || isProcessRunning(Number(match[1]))) continue;
+    removeBridge(path.join(bridgeRoot, entry.name), rootDir);
+  }
+}
+
 export function createConfigBridge(configFile) {
   const filename = path.resolve(configFile);
   if (!fs.statSync(filename).isFile()) throw new Error(`Configuration is not a file: ${filename}`);
   const rootDir = path.dirname(filename);
-  const directory = fs.mkdtempSync(path.join(rootDir, '.caweb-storybook-'));
-  const cleanup = () => {
-    try {
-      const generatedLock = path.join(directory, 'storybook.lock');
-      const projectLock = path.join(rootDir, 'storybook.lock');
-      if (fs.existsSync(generatedLock)) {
-        const contents = fs.readFileSync(generatedLock);
-        if (!fs.existsSync(projectLock) || !contents.equals(fs.readFileSync(projectLock))) {
-          fs.copyFileSync(generatedLock, projectLock);
-        }
-      }
-    } finally {
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  };
+  const bridgeRoot = path.join(rootDir, '.caweb-storybook');
+  fs.mkdirSync(bridgeRoot, { recursive: true });
+  removeStaleBridges(bridgeRoot, rootDir);
+  const directory = fs.mkdtempSync(path.join(bridgeRoot, `run-${process.pid}-`));
+  const cleanup = () => removeBridge(directory, rootDir);
   try {
     const configImport = `import config from ${JSON.stringify(pathToFileURL(filename).href)};\n`;
     fs.writeFileSync(path.join(directory, 'package.json'), '{"type":"module"}\n');

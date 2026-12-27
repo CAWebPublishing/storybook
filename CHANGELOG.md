@@ -4,6 +4,9 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Store temporary config bridges under a stable `.caweb-storybook/` directory with isolated per-run subdirectories and stale-run cleanup.
+
 ## [1.1.0] - 2026-12-26
 
 ### Changed

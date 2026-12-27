@@ -70,6 +70,8 @@ after Storybook completes. The generated ESM main adapter imports the user's roo
 config at runtime, preserving functions and the child environment. The generated
 middleware adapter uses the same root and `caweb` options. Storybook lock bytes
 are preserved at the project root, without reconstructing their contents.
+Adapters are stored under the stable `.caweb-storybook/` directory, with
+isolated subdirectories for concurrent runs; stale runs are pruned at startup.
 
 ```js
 import { createConfigBridge } from '@caweb/storybook/config';
