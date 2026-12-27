@@ -3,7 +3,9 @@ node_modules/
 
 # Build & package outputs
 storybook-static/
+# Legacy adapters from earlier CLI versions.
 .caweb-storybook-*/
+.caweb-storybook/
 *.tgz
 *.tsbuildinfo
 

@@ -222,9 +222,9 @@ test('root adapters preserve hooks, preview references, portable paths, and shar
     t.after(bridge.cleanup);
     const presets = await loadAllPresets({ configDir: bridge.directory, configType: 'DEVELOPMENT', isCritical: true });
     assert.deepEqual(await presets.apply('stories', []), [
-      '../frontend/**/*.stories.jsx', { directory: '../frontend', files: '*.stories.jsx', titlePrefix: 'Demo' },
+      '../../frontend/**/*.stories.jsx', { directory: '../../frontend', files: '*.stories.jsx', titlePrefix: 'Demo' },
     ]);
-    assert.deepEqual(await presets.apply('staticDirs', []), ['../public', { from: '../public', to: '/assets' }]);
+    assert.deepEqual(await presets.apply('staticDirs', []), ['../../public', { from: '../../public', to: '/assets' }]);
     const previews = await presets.apply('previewAnnotations', []);
     assert.equal(previews.filter((entry) => entry === path.join(rootDir, 'preview.js')).length, 1);
     assert.ok(previews.some((entry) => entry === require.resolve('@caweb/storybook/preview')));
@@ -252,7 +252,7 @@ test('generated ESM adapters support CommonJS projects and preserve Storybook lo
   const bridge = createConfigBridge(path.join(rootDir, 'storybook.config.js'));
   t.after(bridge.cleanup);
   const main = (await import(pathToFileURL(path.join(bridge.directory, 'main.js')).href)).default;
-  assert.deepEqual(main.stories, ['../stories/*.js']);
+  assert.deepEqual(main.stories, ['../../stories/*.js']);
   bridge.cleanup();
   assert.equal(fs.readFileSync(lock, 'utf8'), 'Original Storybook record\n');
   assert.equal(fs.statSync(lock).mtimeMs, modified);
@@ -261,6 +261,32 @@ test('generated ESM adapters support CommonJS projects and preserve Storybook lo
   fs.writeFileSync(path.join(updated.directory, 'storybook.lock'), 'Updated by Storybook\n');
   updated.cleanup();
   assert.equal(fs.readFileSync(lock, 'utf8'), 'Updated by Storybook\n');
+});
+
+test('config bridges share a stable parent, isolate concurrent runs, and prune stale runs', (t) => {
+  const rootDir = fixture(t);
+  const configFile = path.join(rootDir, 'storybook.config.js');
+  const bridgeRoot = path.join(rootDir, '.caweb-storybook');
+  const staleDirectory = path.join(bridgeRoot, 'run-2147483647-stale');
+  fs.writeFileSync(configFile, 'export default {};');
+  fs.mkdirSync(staleDirectory, { recursive: true });
+  fs.writeFileSync(path.join(staleDirectory, 'storybook.lock'), 'Saved from stale run\n');
+
+  const first = createConfigBridge(configFile);
+  t.after(first.cleanup);
+  const second = createConfigBridge(configFile);
+  t.after(second.cleanup);
+
+  assert.equal(path.dirname(first.directory), bridgeRoot);
+  assert.equal(path.dirname(second.directory), bridgeRoot);
+  assert.notEqual(first.directory, second.directory);
+  assert.ok(!fs.existsSync(staleDirectory));
+  assert.equal(fs.readFileSync(path.join(rootDir, 'storybook.lock'), 'utf8'), 'Saved from stale run\n');
+  assert.equal(fs.readFileSync(path.join(second.directory, 'storybook.lock'), 'utf8'), 'Saved from stale run\n');
+
+  first.cleanup();
+  second.cleanup();
+  assert.deepEqual(fs.readdirSync(bridgeRoot), []);
 });
 
 test('invalid root settings report errors instead of silently using native configuration', (t) => {
