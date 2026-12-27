@@ -21,6 +21,7 @@ const attributes = {
   layout: { attrs: { classnames: layoutRules } },
 };
 
+/** Compile the preview module and return its renderer with test dependencies injected. */
 async function loadLiveRenderer() {
   const { transformAsync } = await import('@babel/core');
   const React = await import('react');

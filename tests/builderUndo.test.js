@@ -22,6 +22,7 @@ test('restoring a deleted subtree preserves later edits and reports missing pare
   assert.throws(() => restoreNode([], deletion), /parent no longer exists/);
 });
 
+/** Mount a builder against mocked Storybook state and APIs for interaction tests. */
 async function createHarness(builder) {
   const channel = new EventEmitter();
   const instances = [];

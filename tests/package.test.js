@@ -43,6 +43,7 @@ test('Storybook discovers the preset and loads its docs addon', async (t) => {
   assert.equal(disabled.length, 1);
 });
 
+/** Create a temporary project root that is removed when the test finishes. */
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-storybook-test-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -106,6 +107,7 @@ test('a clean package retains the schema executable after its prepack build', (t
   assert.ok(fs.existsSync(path.join(consumer, 'schemas/custom.json')));
 });
 
+/** Write minimal component metadata into a consumer project's component tree. */
 function component(root, title) {
   const directory = path.join(root, 'components/demo');
   fs.mkdirSync(directory, { recursive: true });
@@ -114,6 +116,7 @@ function component(root, title) {
   }));
 }
 
+/** Create a small route registry matching the middleware router interface. */
 function router() {
   const routes = new Map();
   return {
@@ -125,6 +128,7 @@ function router() {
   };
 }
 
+/** Invoke a registered route with a minimal request and response pair. */
 function call(router, route, url) {
   const result = {};
   router.routes.get(route)({ url }, {

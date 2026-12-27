@@ -308,6 +308,7 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
   }
 });
 
+/** Create an SCSS entry and component stylesheet in a disposable project. */
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-scss-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
