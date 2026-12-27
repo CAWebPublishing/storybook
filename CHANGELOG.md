@@ -8,8 +8,10 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Upgrade parse5 to v8 and webpack-cli to v8; retain React 18 and Sass 1 for compatibility.
 - Update the PostCSS and Webpack dependency minimums to the latest releases.
 - Update Storybook, React/Vite, and docs to 11.1.0 and require Storybook 11.1.x peers.
-- Bump the package version to 1.1.1.
+- Bump the package version to 1.1.2.
 - Store temporary config bridges under a stable `.caweb-storybook/` directory with isolated per-run subdirectories and stale-run cleanup.
+- Add JSDoc for maintained JavaScript/JSX functions and clarify non-obvious implementation details.
+- Add JSDoc to test helpers and clarify non-obvious test setup.
 
 ## [1.1.0] - 2026-12-26
 
