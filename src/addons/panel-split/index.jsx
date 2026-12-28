@@ -79,10 +79,10 @@ function getRegisteredPanels({ includeSplit = false } = {}) {
 }
 
 /** Filter panel entries that are disabled for the current story. */
-function getPopoutPanels(api, includeSplit) {
+function getPopoutPanels(api) {
   const story = api.getCurrentStoryData();
   const parameters = story?.parameters;
-  return getRegisteredPanels({ includeSplit }).filter(({ entry }) => {
+  return getRegisteredPanels({ includeSplit: true }).filter(({ entry }) => {
     if (story && story.type !== 'story') return true;
     if (entry.paramKey && parameters?.[entry.paramKey]?.disable) return false;
     return entry.disabled !== true &&
@@ -459,7 +459,6 @@ function PopoutManager() {
       const container = preparePopoutDocument(popup, titleText);
       const cache = createCache({ key: 'caweb-popout', container: popup.document.head });
       const currentSplit = readSavedSplit();
-      const includeSplit = currentSplit.open || panelId === PANEL_ID;
       popupRef.current = popup;
       activePopoutRef.current = panelId;
       openedSplitInPopoutRef.current = false;
@@ -475,7 +474,7 @@ function PopoutManager() {
       }
       setDockedPanelVisible(api, false);
 
-      setPopout({ container, popup, cache, includeSplit, restoreSplit: panelId === PANEL_ID });
+      setPopout({ container, popup, cache, restoreSplit: panelId === PANEL_ID });
       popup.focus();
     };
 
@@ -493,7 +492,7 @@ function PopoutManager() {
     const cleanupClosed = () => {
       if (!activePopoutRef.current) return;
       const panelId = resolvePopoutSelection(
-        getPopoutPanels(api, popout.includeSplit || openedSplitInPopoutRef.current),
+        getPopoutPanels(api),
         activePopoutRef.current
       );
       activePopoutRef.current = null;
@@ -526,7 +525,7 @@ function PopoutManager() {
 
   if (!popout?.container) return null;
 
-  const panels = getPopoutPanels(api, popout.includeSplit || openedSplitInPopoutRef.current);
+  const panels = getPopoutPanels(api);
   const visiblePanel = resolvePopoutSelection(panels, selectedPanel);
 
   const dockBack = () => {
@@ -547,6 +546,7 @@ function PopoutManager() {
       return;
     }
     activePopoutRef.current = panelId;
+    if (panelId === PANEL_ID) openedSplitInPopoutRef.current = true;
     setSelectedPanel(panelId);
     popout.popup.document.title = `${panel.label} — Storybook`;
   };

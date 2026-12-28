@@ -149,6 +149,22 @@ test('popout tabs use Storybook controls and keep all panel contents mounted', a
   assert.equal(docked, true);
 });
 
+test('popout includes a closed Split View while still filtering disabled panels', async () => {
+  const split = { id: 'split', entry: { hidden: () => true }, label: 'Split View' };
+  const getPopoutPanels = await loadFunction('getPopoutPanels', {
+    getRegisteredPanels: ({ includeSplit }) => [
+      ...(includeSplit ? [split] : []),
+      { id: 'controls', entry: { paramKey: 'controls' } },
+      { id: 'disabled', entry: { disabled: true } },
+      { id: 'conditional', entry: { disabled: (parameters) => parameters.hideConditional } },
+    ],
+  });
+  const panels = getPopoutPanels({ getCurrentStoryData: () => ({
+    type: 'story', parameters: { controls: { disable: true }, hideConditional: true },
+  }) });
+  assert.deepEqual(panels, [split]);
+});
+
 test('popout follows the selected tab when docking or closing', async () => {
   for (const [closeVia, openFromPopup] of [
     ['button', false], ['button', true], ['window', false], ['window', true],
@@ -206,10 +222,10 @@ test('popout follows the selected tab when docking or closing', async () => {
       preparePopoutDocument: () => ({}),
       createCache: () => ({ sheet: { flush() {} } }),
       setDockedPanelVisible() {},
-      getPopoutPanels: (_api, includeSplit) => [
+      getPopoutPanels: () => [
         { id: 'split', label: 'Split View', entry: {} },
         { id: 'controls', label: 'Controls', entry: {} },
-      ].filter((panel) => includeSplit || panel.id !== 'split'),
+      ],
       resolvePopoutSelection: (panels, selected) => panels.find((panel) => panel.id === selected)?.id || panels[0]?.id || selected,
       PopoutTabs: 'popout-tabs',
       SplitContextMenu: 'split-context-menu',
@@ -238,9 +254,8 @@ test('popout follows the selected tab when docking or closing', async () => {
     let [contextMenu, tabs] = render().props.children.props.children;
     effects[2]();
     if (openFromPopup) {
-      assert.deepEqual(tabs.props.panels.map((panel) => panel.id), ['controls']);
-      currentSplit = { ...currentSplit, open: true };
-      contextMenu.props.onOpenSplit();
+      assert.deepEqual(tabs.props.panels.map((panel) => panel.id), ['split', 'controls']);
+      tabs.props.onSelect('split');
       [contextMenu, tabs] = render().props.children.props.children;
       assert.equal(tabs.props.selectedPanel, 'split');
       assert.deepEqual(tabs.props.panels.map((panel) => panel.id), ['split', 'controls']);

@@ -20,7 +20,7 @@ dependency, then restart Storybook and hard-refresh the browser.
 
 1. **Open a split view.** Right-click a panel tab (for example, **Attribute Builder** or **Controls**) in the docked panel or popup, then choose a second panel under `Split with…`. **Split View** opens in the same window.
 2. **Pop out any panel.** Select a panel and click the `↗` button next to Storybook's panel docking control, or right-click its tab and select `↗ Pop out "…"`. This also works for **Split View**. Allow popups for `localhost:<SB_DEV_PORT>` if the browser blocks the first click. The docked panel is hidden while the popup is open.
-3. **Switch panels in the popup.** Use the Storybook-style tabs to switch between available panels, including an open **Split View**. Panels stay mounted while you switch tabs.
+3. **Switch panels in the popup.** Use the Storybook-style tabs to switch between available panels. **Split View** is always available, even when it was not open before popping out. Panels stay mounted while you switch tabs. Selecting **Split View** preserves it when docking back.
 4. **Dock back or close.** Click the `↙` button (or close the popup window) to return the selected panel to Storybook. Inside the docked **Split View** tab, click `×` to set `open: false`, hide the tab again, and switch back to the left pane's tab.
 5. **Switch, swap, and resize panes.** Use the toolbar `<select>` dropdowns to pick panels, click `⇄` to swap sides, and drag the vertical divider bar (`role="separator"`) to resize. Dragging works in both the docked tab and the popped-out window.
 
