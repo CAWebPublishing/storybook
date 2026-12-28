@@ -34,9 +34,29 @@ const buildCategoryPrefixMap = (attributes = {}) => {
   return prefixMap;
 };
 
-/** Order controls by priority and align args with the same ordered keys. */
+/** Read explicit priority or the generated category marker after Storybook merges metadata. */
+const getControlPriority = (config) =>
+  config?.priority ?? (config?.table?.category?.match(/^\u200B+/)?.[0].length ?? Number.MAX_SAFE_INTEGER);
+
+/** Order categories and their controls before visibility filtering, and align args with those keys. */
 export function applyPriorityOrder(rawArgTypes, rawArgs = {}) {
-  const sortedEntries = sortByPriority(Object.entries(rawArgTypes));
+  const entries = Object.entries(rawArgTypes);
+  const categoryPriorities = new Map();
+  for (const [, config] of entries) {
+    const category = config?.table?.category || '';
+    const priority = getControlPriority(config);
+    categoryPriorities.set(category, Math.min(categoryPriorities.get(category) ?? Number.MAX_SAFE_INTEGER, priority));
+  }
+  // Keep each category contiguous so hiding its earliest control cannot move the category.
+  const sortedEntries = [...entries].sort(([, a], [, b]) => {
+    const categoryA = a?.table?.category || '';
+    const categoryB = b?.table?.category || '';
+    if (categoryA !== categoryB) {
+      return categoryPriorities.get(categoryA) - categoryPriorities.get(categoryB) ||
+        categoryA.localeCompare(categoryB);
+    }
+    return getControlPriority(a) - getControlPriority(b);
+  });
   const argTypes = Object.fromEntries(sortedEntries);
 
   const args = {};

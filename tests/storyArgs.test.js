@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { parseAsync, transformAsync } from '@babel/core';
 import { STORY_ARGS_UPDATED, STORY_PREPARED } from 'storybook/internal/core-events';
+import { includeConditionalArg } from 'storybook/internal/csf';
+import { applyPriorityOrder, buildArgTypes as buildSourceArgTypes } from '../src/utils/buildArgTypes.js';
 import { previewHtml, previewJsx } from '@caweb/storybook/addons/element-builder/treeModel.js';
 import { clearControlsPreview, refreshControlsPreview, saveControlsStory, sendControlsPreview, updateControlsPreview } from '@caweb/storybook/addons/attribute-builder/controlsPreview.js';
 import { buildArgTypes } from '@caweb/storybook/utils/buildArgTypes.js';
@@ -20,6 +22,41 @@ function findAstNode(node, predicate) {
     }
   }
 }
+
+test('Controls keeps category and row priorities when conditional fields are toggled', async () => {
+  const commonSource = fs.readFileSync(new URL('../node_modules/storybook/dist/core-server/presets/common-manager.js', import.meta.url), 'utf8');
+  const commonAst = await parseAsync(commonSource, { babelrc: false, configFile: false });
+  const grouping = findAstNode(commonAst, (node) => node.type === 'VariableDeclarator' && node.id.name === 'groupRows');
+  assert.ok(grouping);
+  const groupRows = Function('sortFns', `return (${commonSource.slice(grouping.init.start, grouping.init.end)});`)({ none: null });
+  const source = fs.readFileSync(new URL('../src/preview.js', import.meta.url), 'utf8');
+  const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
+  const enhancer = findAstNode(ast, (node) => node.type === 'ObjectProperty' && node.key.name === 'argTypesEnhancers').value.elements[0];
+  const enhance = Function('applyPriorityOrder', 'argTypesByStoryId',
+    `return (${source.slice(enhancer.start, enhancer.end)});`)(applyPriorityOrder, new Map());
+  const definitions = {
+    detail: { type: 'string', priority: 5, category: 'Style' },
+    heading: { type: 'string', priority: 2, category: 'Header' },
+    layout: { type: 'string', priority: 1, category: 'Style', if: { arg: 'show', eq: true } },
+    title: { type: 'string', priority: 6, category: 'Header', if: { arg: 'show', truthy: true } },
+    image: { type: 'string', priority: 3, category: 'Style', if: { arg: 'show', eq: false } },
+  };
+  for (const argTypes of [
+    buildSourceArgTypes(definitions),
+    enhance({ argTypes: Object.fromEntries(Object.entries(buildSourceArgTypes(definitions)).reverse()) }),
+  ]) {
+    for (const show of [false, true, undefined, false]) {
+      const visible = Object.fromEntries(Object.entries(argTypes)
+        .filter(([, row]) => !row.table?.disable && includeConditionalArg(row, { show }, {})));
+      const groups = groupRows(visible, 'none');
+      assert.deepEqual(Object.keys(groups.sections), ['\u200BStyle', '\u200B\u200BHeader']);
+      assert.deepEqual(groups.sections['\u200BStyle'].ungrouped.map((row) => row.key),
+        show === true ? ['layout', 'detail'] : show === false ? ['image', 'detail'] : ['detail']);
+      assert.deepEqual(groups.sections['\u200B\u200BHeader'].ungrouped.map((row) => row.key),
+        show === true ? ['heading', 'title'] : ['heading']);
+    }
+  }
+});
 
 /** Extract the story-argument subscription helper for isolated behavior tests. */
 async function loadStoryArgsObserver() {

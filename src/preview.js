@@ -4,6 +4,7 @@ import { addons, useArgs, useEffect, useState } from 'storybook/preview-api';
 import { elementBuilderPreviewDecorator } from './addons/element-builder/livePreviewDecorator.jsx';
 import { scssBuilderPreviewDecorator } from './addons/scss-builder/livePreviewDecorator.jsx';
 import { CONTROLS_PREVIEW_EVENT, CONTROLS_PREVIEW_READY_EVENT } from './addons/shared/events.js';
+import { applyPriorityOrder } from './utils/buildArgTypes.js';
 
 
 const argTypesByStoryId = new Map();
@@ -13,12 +14,6 @@ const matchesItem = (item, expected) =>
   typeof item === 'string'
     ? item === expected
     : Boolean(item && typeof item === 'object' && item.platform === expected);
-
-/** Count leading zero-width spaces used to encode a control's sort priority. */
-const countLeadingZwsp = (str = '') => {
-  const match = str.match(/^\u200B+/);
-  return match ? match[0].length : Number.MAX_SAFE_INTEGER;
-};
 
 /** Validate configured URL controls and return errors keyed by control name. */
 const getValidationErrors = (args = {}, argTypes = {}, validateHref) => {
@@ -147,22 +142,7 @@ export default {
   },
   argTypesEnhancers: [
     (context) => {
-      const entries = Object.entries(context.argTypes || {}).sort(
-        ([, a], [, b]) => {
-          const pa = a?.priority ?? countLeadingZwsp(a?.table?.category);
-          const pb = b?.priority ?? countLeadingZwsp(b?.table?.category);
-
-          if (pa !== pb) {
-            return pa - pb;
-          }
-
-          return (a?.table?.category || '').localeCompare(
-            b?.table?.category || ''
-          );
-        }
-      );
-
-      const sorted = Object.fromEntries(entries);
+      const { argTypes: sorted } = applyPriorityOrder(context.argTypes || {});
       if (context.id) {
         argTypesByStoryId.set(context.id, sorted);
       }
