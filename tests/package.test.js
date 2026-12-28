@@ -150,6 +150,8 @@ test('the preset exposes compiled browser entries and omits filesystem builders 
     assert.doesNotMatch(code, /@src\/|node:fs|semantics\/header/);
     await transform(code, { loader: 'js' });
   }
+  const preview = fs.readFileSync(previewAnnotations()[0], 'utf8');
+  assert.match(preview, /import \* as \w+ from ["']storybook\/preview-api["']/);
   assert.equal(managerEntries([], { builders: { attributes: false, elements: false, scss: false, split: false } }).length, 1);
   assert.match(managerHead('', {
     rootDir: process.cwd(), roots: ['components'], defaultDirs: { attributes: 'components/demo' },
@@ -159,6 +161,24 @@ test('the preset exposes compiled browser entries and omits filesystem builders 
   assert.equal(vite.resolve.alias['@src'], path.join(process.cwd(), 'src'));
   assert.equal(vite.resolve.alias['@local'], '/project/local');
   assert.ok(vite.css.preprocessorOptions.scss.loadPaths.includes(path.join(process.cwd(), 'src', 'styles')));
+});
+
+test('the source plugin ignores virtual modules and transforms real HTML imports', async (t) => {
+  const rootDir = fixture(t);
+  const srcDir = path.join(rootDir, 'src');
+  fs.mkdirSync(srcDir);
+  const file = path.join(srcDir, 'page.html');
+  fs.writeFileSync(file, '<include src="partial.html"/>');
+  fs.writeFileSync(path.join(srcDir, 'partial.html'), '<p>Included</p>');
+  const vite = await viteFinal({}, { rootDir });
+  const plugin = vite.plugins.find(({ name }) => name === 'caweb-storybook-source-modules');
+  assert.ok(plugin);
+  const context = { addWatchFile() {} };
+  assert.equal(plugin.transform.call(context, '<html></html>', '\0/iframe.html'), null);
+  assert.equal(plugin.transform.call(context, '# Virtual', '\0/readme.md'), null);
+  assert.equal(plugin.transform.call(context, fs.readFileSync(file, 'utf8'), file),
+    'export default "<p>Included</p>";');
+  assert.equal(plugin.transform.call(context, '<p>Raw</p>', `${file}?raw`), null);
 });
 
 test('middleware handles multiple consumer roots and schema generation without project scripts', (t) => {

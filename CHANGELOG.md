@@ -4,11 +4,28 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Show saved Element Builder HTML and JSX output below SCSS Builder when the element addon is enabled.
+- Resolve `attrs.style` placeholders from Controls in Element Builder previews and generated JSX, preserving saved JSON templates.
+
+### Fixed
+- Preserve page decorators during Element Builder live preview and report invalid style JSON instead of silently ignoring it.
+- Apply kebab-case inline styles through React-compatible property names without changing saved style keys.
+- Apply Element Builder `attrs.style` directly to its element in previews and generated JSX.
+- Make Element Builder's Up/Down actions traverse into all neighboring non-void tags, including empty tags, and out of parent boundaries while preserving the moved subtree.
+- Keep Controls categories in priority order when toggles hide or reveal conditional fields.
+- Keep Split View available in every panel popup and restore it when docking after selecting its tab.
+- Add an Attribute Builder resolved-attrs preview for interpolation and conditional classes using current Controls values, without changing saved JSON templates.
+- Stop applying unbound attribute class names to the root element in previews and generated JSX.
+- Interpolate static class names from Storybook args and evaluate root classes and IDs.
+- Ignore Vite virtual modules in the HTML and Markdown source plugin so Storybook's preview can load.
+- Preserve external import whitespace required by Storybook's Vite globals plugin.
+
 ### Changed
 - Upgrade parse5 to v8 and webpack-cli to v8; retain React 18 and Sass 1 for compatibility.
 - Update the PostCSS and Webpack dependency minimums to the latest releases.
 - Update Storybook, React/Vite, and docs to 11.1.0 and require Storybook 11.1.x peers.
-- Bump the package version to 1.1.2.
+- Bump the package version to 1.2.0.
 - Store temporary config bridges under a stable `.caweb-storybook/` directory with isolated per-run subdirectories and stale-run cleanup.
 - Add JSDoc for maintained JavaScript/JSX functions and clarify non-obvious implementation details.
 - Add JSDoc to test helpers and clarify non-obvious test setup.

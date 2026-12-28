@@ -105,6 +105,8 @@ function createSourceModulePlugin(rootDir) {
      */
     transform(source, id) {
       const [filename, query = ''] = id.split('?');
+      // Vite virtual modules do not have a filesystem path.
+      if (filename.startsWith('\0')) return null;
       if (/(?:^|&)raw(?:&|$)/.test(query)) return null;
       if (/\.html$/i.test(filename)) {
         const expanded = expandHtmlIncludes(

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import MinimizerPlugin from 'minimizer-webpack-plugin';
 import { buildSchema } from './src/schema/attributes.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -97,7 +98,20 @@ export default {
       },
     }],
   },
-  optimization: { minimize: true, splitChunks: false, runtimeChunk: false },
+  optimization: {
+    minimize: true,
+    minimizer: [
+      // Storybook's Vite globals plugin requires whitespace in preview imports.
+      new MinimizerPlugin({
+        include: /^preview\.js$/,
+        terserOptions: { format: { beautify: true, comments: false, width: 100000 } },
+        extractComments: false,
+      }),
+      '...',
+    ],
+    splitChunks: false,
+    runtimeChunk: false,
+  },
   devtool: false,
   plugins: [new CopyNodeModulesPlugin(), new GenerateSchemaPlugin()],
 };

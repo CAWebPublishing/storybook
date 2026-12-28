@@ -1,1 +1,934 @@
-import*as t from"storybook/preview-api";import*as e from"react";import*as n from"react/jsx-dev-runtime";var r={40(t,e,n){n.r(e),n.d(e,{LIVE_PREVIEW_CLEAR_EVENT:()=>l.LIVE_PREVIEW_CLEAR_EVENT,LIVE_PREVIEW_EVENT:()=>l.LIVE_PREVIEW_EVENT,LIVE_PREVIEW_READY_EVENT:()=>l.LIVE_PREVIEW_READY_EVENT,elementBuilderPreviewDecorator:()=>f});var r=n(4),s=n(39),i=n(15),a=n(18),o=n(19),l=n(8),c=n(1);let u=new Set([`area`,`base`,`br`,`col`,`embed`,`hr`,`img`,`input`,`link`,`meta`,`param`,`source`,`track`,`wbr`]);function d(t,e={},n={},s=`root`,l=!1){if(t.visibility&&!(0,i.matchesCondition)(t.visibility,n))return null;let c=`string`==typeof t.tagBind&&t.tagBind.trim()?t.tagBind.trim():``,f=(0,o.resolveTagName)(t.tag,c?n[c]:void 0),m=t.attrs||{},p=`string`==typeof t.bind&&t.bind.trim()?t.bind.trim():``,y=(0,o.getMetadataBindingKey)(t),b=y&&e[y]?e[y]:null,h=l&&e.attrs&&`object`==typeof e.attrs?e.attrs:null,g=[...(0,i.evaluateClassnames)(h?.classnames,n),...(0,i.evaluateClassnames)(m.classnames,n,t.classBind?.trim()||p||null,{interpolateStatic:!0}),...(0,i.evaluateClassnames)(b?.attrs?.classnames,n,y||null)];if(l){for(let[t,r]of Object.entries(e))if(!(t===`attrs`||t===p||t===y)&&r?.attrs?.classnames)g.push(...(0,i.evaluateClassnames)(r.attrs.classnames,n,t));if(n.className)g.push(n.className)}let E={key:s,...(0,a.resolveLiveHtmlAttrs)(t.htmlAttrs,n)},$=g.filter(Boolean).join(` `);if($)E.className=$;let v=b?.attrs?.id||m.id||h?.id||``;if(v)E.id=v;let A={...h?.style||{},...b?.attrs?.style||{},...m.style||{}};if(Object.keys(A).length>0)E.style=A;if(u.has(f))/*#__PURE__*/return r.default.createElement(f,E);let _=Array.isArray(t.children)?t.children:[],w=(0,a.interpolateWithArgs)(`string`==typeof t.text?t.text:``,n),S=[];if(p)S.push(n[p]||w);else if(w)S.push(w);_.forEach((t,r)=>{S.push(d(t,e,n,t.id||`${s}-${r}`,!1))});/*#__PURE__*/return r.default.createElement(f,E,...S)}function f(t,e){let[n,r]=(0,s.useState)(null);(0,s.useEffect)(()=>{let t=s.addons.getChannel(),n=t=>{!t||t.storyId!==e.id||r(t)},i=t=>{t?.storyId&&t.storyId!==e.id||r(e=>!t?.ownerId||e?.ownerId===t.ownerId?null:e)};t.on(l.LIVE_PREVIEW_EVENT,n),t.on(l.LIVE_PREVIEW_CLEAR_EVENT,i),t.emit(l.LIVE_PREVIEW_READY_EVENT,{storyId:e.id});return()=>{t.off(l.LIVE_PREVIEW_EVENT,n),t.off(l.LIVE_PREVIEW_CLEAR_EVENT,i)}},[e.id]);if(!n||!Array.isArray(n.elements)||n.elements.length===0)/*#__PURE__*/return(0,c.jsxDEV)(t,{},void 0,!1);let i={...n.args||{},...e.args||{}};/*#__PURE__*/return(0,c.jsxDEV)(c.Fragment,{children:n.elements.map((t,e)=>d(t,n.attributes||{},i,t.id||`live-${e}`,e===0))},void 0,!1)}},41(t,e,n){n.r(e),n.d(e,{scssBuilderPreviewDecorator:()=>a}),n(4);var r=n(39),s=n(8),i=n(1);function a(t,e){(0,r.useEffect)(()=>{let t=r.addons.getChannel(),n=globalThis.__CAWEB_STORYBOOK_OPTIONS__??{},i,a=new Map,o,l,c=(t,e)=>{let n=t.getAttribute(`data-caweb-stylesheet`);if(n)return n===e;let r=(t=>{let e=t.getAttribute(`data-vite-dev-id`);if(!e)return null;let n=e.split(/[?#]/,1)[0];try{n=new URL(n,window.location.href).pathname}catch{}try{return decodeURIComponent(n).replace(/\\/g,`/`)}catch{return n.replace(/\\/g,`/`)}})(t),s=e.replace(/\\/g,`/`).replace(/^\/+/,``);return r===`/${s}`||r?.endsWith(`/${s}`)},u=t=>t.hasAttribute(`data-caweb-main-styles`)||n.entry&&c(t,n.entry),d=()=>document.querySelectorAll(`style[data-caweb-main-styles], style[data-caweb-stylesheet], style[data-vite-dev-id]`),f=()=>{for(let[t,e]of a)e===null?t.removeAttribute(`media`):t.setAttribute(`media`,e);a.clear()},m=()=>{if(i){for(let t of d())if(u(t)||c(t,o)){if(!a.has(t))a.set(t,t.getAttribute(`media`));t.setAttribute(`media`,`not all`)}if(document.head.lastElementChild!==i)document.head.append(i)}},p=t=>{if(t?.storyId&&t.storyId!==e.id||t?.ownerId&&t.ownerId!==l)return;i?.remove(),i=null,f(),o=null,l=null},y=n=>{if(n?.storyId!==e.id||`string`!=typeof n.css)return;if(`string`!=typeof n.stylesheet||!n.stylesheet||![...d()].some(u)){t.emit(s.SCSS_PREVIEW_CLEAR_EVENT,{storyId:e.id,error:`The SCSS preview target or main stylesheet was not found. Restart Storybook.`});return}if(o!==n.stylesheet)f();o=n.stylesheet;if(!i)(i=document.createElement(`style`)).setAttribute(`data-caweb-scss-preview`,``);l=n.ownerId,i.textContent=n.css,m()},b=new MutationObserver(m);b.observe(document.head,{childList:!0}),t.on(s.SCSS_PREVIEW_EVENT,y),t.on(s.SCSS_PREVIEW_CLEAR_EVENT,p),t.emit(s.SCSS_PREVIEW_READY_EVENT,{storyId:e.id});return()=>{b.disconnect(),t.off(s.SCSS_PREVIEW_EVENT,y),t.off(s.SCSS_PREVIEW_CLEAR_EVENT,p),p()}},[e.id]);/*#__PURE__*/return(0,i.jsxDEV)(t,{},void 0,!1)}},4(t){t.exports=e},1(t){t.exports=n},39(e){e.exports=t},19(t,e,n){n.r(e),n.d(e,{RESERVED_HTML_ATTRS:()=>s,boundTagExpression:()=>m,getMetadataBindingKey:()=>y,previewableElements:()=>$,resolveTagName:()=>f,sanitizeNodesForSave:()=>g,validateBindings:()=>b,validateClassnames:()=>r.validateClassnames,validateElementClassnames:()=>r.validateElementClassnames,validateHtmlAttrName:()=>u,validateNode:()=>h,validateVisibilityRule:()=>r.validateVisibilityRule});var r=n(15);let s=new Set([`class`,`classname`,`id`,`style`,`data-bind`,`data-tag-bind`]),i=/^[a-z][a-z0-9-]*$/,a=/^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/,o=new Set([`area`,`base`,`br`,`col`,`embed`,`hr`,`img`,`input`,`link`,`meta`,`param`,`source`,`track`,`wbr`]),l=new Map([[`text`,`string`],[`color`,`string`],[`select`,`string`],[`radio`,`string`],[`inline-radio`,`string`],[`number`,`number`],[`range`,`number`]]),c=new Set([`file`,`object`,`boolean`,`check`,`inline-check`,`multi-select`]);function u(t){let e=String(t||``).trim();return!e?null:!a.test(e)?`"${e}" is not a valid HTML attribute name.`:s.has(e.toLowerCase())?`"${e}" is reserved; use its dedicated field above.`:null}function d(t){if(`string`!=typeof t)return!1;let e=t.trim().toLowerCase();return i.test(e)&&!o.has(e)}function f(t,e){let n=String(t||`div`).trim().toLowerCase();return d(e)?e.trim().toLowerCase():n}function m(t,e){let n=`values[${JSON.stringify(e)}]`,r=`${n}.trim().toLowerCase()`;return`typeof ${n} === 'string' && /${i.source}/.test(${r}) && !${JSON.stringify([...o])}.includes(${r}) ? ${r} : ${JSON.stringify(t)}`}function p(t){if(t!==void 0)return Array.isArray(t)?t:Object.keys(t).filter(t=>t!==`attrs`)}function y(t){return(`string`==typeof t?.metadataBind?t.metadataBind.trim():``)||(`string`==typeof t?.bind?t.bind.trim():``)}function b(t,e,n){let r=p(e);for(let s of[`bind`,`tagBind`,`classBind`,`metadataBind`]){let i=t[s];if(i===void 0||i===``)continue;if(`string`!=typeof i)return`${s} must be a string.`;let a=i.trim();if(!a)continue;if(r&&!r.includes(a))return`Unknown ${s} attribute "${a}".`;if(s===`classBind`||s===`metadataBind`)continue;if(e&&!Array.isArray(e)){let t=e[a]||{},n=`string`==typeof t.control?t.control:t.control?.type,r=(`string`==typeof t.type?t.type:t.type?.name)||l.get(n);if(c.has(n)||!(s===`tagBind`?r===`string`:[`string`,`number`].includes(r)))return s===`tagBind`?`tagBind attribute "${a}" must produce strings containing valid non-void HTML tags.`:`bind attribute "${a}" must produce string or number content, not files, objects, arrays, or booleans.`;let i=t.options??t.control?.options;if(Array.isArray(i))for(let t of i){let e=t&&`object`==typeof t?t.value:t;if(s===`tagBind`?!d(e):![`string`,`number`].includes(typeof e)||`number`==typeof e&&!Number.isFinite(e))return`${s} attribute "${a}" has an incompatible option value.`}}let o=n?.[a];if(!(o==null||o===``)&&(s===`tagBind`?!d(o):![`string`,`number`].includes(typeof o)||`number`==typeof o&&!Number.isFinite(o)))return`${s} attribute "${a}" has an incompatible current value.`}return null}function h(t,e=`root`,n,s){if(!t||`object`!=typeof t||Array.isArray(t))return`${e} must be an object.`;if(`string`!=typeof t.tag||!i.test(t.tag.trim()))return`${e}.tag must be a lowercase HTML tag name.`;let a=p(n),o=(0,r.validateVisibilityRule)(t.visibility,a);if(o)return`${e}.${o}`;if(t.attrs!==void 0){if(!t.attrs||`object`!=typeof t.attrs||Array.isArray(t.attrs))return`${e}.attrs must be an object.`;if(t.attrs.classnames!==void 0){let n=(0,r.validateElementClassnames)(t.attrs.classnames,t.classBind,t.bind,a);if(n)return`${e}.attrs.classnames ${n}`}if(t.attrs.id!==void 0&&`string`!=typeof t.attrs.id)return`${e}.attrs.id must be a string.`;if(t.attrs.style!==void 0&&(!t.attrs.style||`object`!=typeof t.attrs.style||Array.isArray(t.attrs.style)))return`${e}.attrs.style must be an object.`}let l=b(t,n,s);if(l)return`${e}.${l}`;if(t.htmlAttrs!==void 0){if(!t.htmlAttrs||`object`!=typeof t.htmlAttrs||Array.isArray(t.htmlAttrs))return`${e}.htmlAttrs must be an object.`;for(let[n,r]of Object.entries(t.htmlAttrs)){if(!n.trim())continue;let t=u(n);if(t)return`${e}.htmlAttrs ${t}`;if(r!=null&&![`string`,`number`,`boolean`].includes(typeof r))return`${e}.htmlAttrs["${n}"] must be a string, number, or boolean.`}}if(t.children!==void 0){if(!Array.isArray(t.children))return`${e}.children must be an array.`;for(let[r,i]of t.children.entries()){let t=h(i,`${e}.children[${r}]`,n,s);if(t)return t}}return null}function g(t=[],e,n){let r=[];return{nodes:t.map((t,s)=>{let i=h(t,`elements[${s}]`,e,n);if(i)r.push(i);return i?t:E(t)}),errors:r}}function E(t){return{...t,htmlAttrs:Object.fromEntries(Object.entries(t.htmlAttrs||{}).filter(([t])=>t.trim()).map(([t,e])=>[t.trim(),e])),children:(t.children||[]).map(E)}}function $(t,e,n){let s=p(e);return t.map(t=>{let i=t.attrs?.classnames,{visibility:a,...o}=t;return{...o,...b({bind:t.bind},e,n)?{bind:``}:{},...b({tagBind:t.tagBind},e,n)?{tagBind:``}:{},...b({metadataBind:t.metadataBind},e)?{metadataBind:``}:{},...!(0,r.validateVisibilityRule)(a,s)&&a!==void 0?{visibility:a}:{},attrs:{...t.attrs,classnames:Array.isArray(i)?i.filter(e=>!(0,r.validateElementClassnames)([e],t.classBind,t.bind,s)):i},children:$(t.children||[],e,n)}})}},18(t,e,n){n.r(e),n.d(e,{RESERVED_HTML_ATTRS:()=>i.RESERVED_HTML_ATTRS,appendChildNode:()=>b,createNode:()=>f,findNode:()=>p,flattenTree:()=>m,getClassRuleOperator:()=>c,interpolateWithArgs:()=>s.interpolateWithArgs,interpolatedTextExpression:()=>s.interpolatedTextExpression,makeNodeId:()=>d,moveSibling:()=>E,previewHtml:()=>I,previewJsx:()=>N,previewableElements:()=>i.previewableElements,removeNode:()=>h,resolveLiveHtmlAttrs:()=>A,resolvePreviewText:()=>S,resolveTagName:()=>i.resolveTagName,restoreNode:()=>g,setClassRuleOperator:()=>u,updateNode:()=>y,validateHtmlAttrName:()=>i.validateHtmlAttrName});var r=n(15),s=n(16),i=n(19);let a=new Set([`checked`,`disabled`,`hidden`,`multiple`,`muted`,`open`,`readonly`,`required`,`selected`]),o={for:`htmlFor`,tabindex:`tabIndex`,readonly:`readOnly`,maxlength:`maxLength`,minlength:`minLength`,colspan:`colSpan`,rowspan:`rowSpan`,autocomplete:`autoComplete`,autofocus:`autoFocus`,contenteditable:`contentEditable`,crossorigin:`crossOrigin`,datetime:`dateTime`,enctype:`encType`,formaction:`formAction`,inputmode:`inputMode`,novalidate:`noValidate`,spellcheck:`spellCheck`,srcdoc:`srcDoc`,srcset:`srcSet`,usemap:`useMap`},l=/^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;function c(t){let e=Object.hasOwn(t,`when`),n=Object.hasOwn(t,`notWhen`);return e&&n?`both`:e?`when`:n?`notWhen`:``}function u(t,e){let{when:n,notWhen:r,...s}=t;return{...s,[e]:e===`when`?n??r??``:r??n??``}}function d(){return`el-${Math.random().toString(36).slice(2,9)}`}function f(t=`div`){return{id:d(),tag:t,tagBind:``,metadataBind:``,attrs:{classnames:[],id:``,style:{}},htmlAttrs:{},text:``,bind:``,children:[]}}function m(t,e=0,n=null,r=[]){return t.forEach((s,i)=>{r.push({node:s,depth:e,parentId:n,index:i,siblingCount:t.length});if(Array.isArray(s.children)&&s.children.length>0)m(s.children,e+1,s.id,r)}),r}function p(t,e){for(let n of t){if(n.id===e)return n;if(Array.isArray(n.children)){let t=p(n.children,e);if(t)return t}}return null}function y(t,e,n){return t.map(t=>t.id===e?n(t):Array.isArray(t.children)&&t.children.length>0?{...t,children:y(t.children,e,n)}:t)}function b(t,e,n){return e?y(t,e,t=>({...t,children:[...t.children||[],n]})):[...t,n]}function h(t,e){return t.filter(t=>t.id!==e).map(t=>({...t,children:Array.isArray(t.children)?h(t.children,e):[]}))}function g(t,e){let{node:n,parentId:r,index:s,beforeId:i,afterId:a}=e;if(m([n]).map(t=>t.node.id).some(e=>p(t,e)))throw Error(`An element from the deleted subtree already exists.`);if(r&&!p(t,r))throw Error(`The deleted element’s parent no longer exists.`);let o=t=>{let e=[...t],r=e.findIndex(t=>t.id===a),o=e.findIndex(t=>t.id===i),l=r!==-1?r:o!==-1?o+1:Math.min(s,e.length);return e.splice(l,0,n),e};return r?y(t,r,t=>({...t,children:o(t.children||[])})):o(t)}function E(t,e,n){let r=t.findIndex(t=>t.id===e);if(r!==-1){let e=r+n;if(e<0||e>=t.length)return t;let s=[...t],[i]=s.splice(r,1);return s.splice(e,0,i),s}return t.map(t=>({...t,children:Array.isArray(t.children)?E(t.children,e,n):[]}))}let $=new Set([`area`,`base`,`br`,`col`,`embed`,`hr`,`img`,`input`,`link`,`meta`,`param`,`source`,`track`,`wbr`]);function v(t){let e=t.trim().toLowerCase();return o[e]||t.trim()}function A(t={},e={}){let n={};for(let[r,o]of Object.entries(t)){let t=r.trim();if(!t||(0,i.validateHtmlAttrName)(t))continue;let c=t.toLowerCase(),u=String(o??``).trim().match(l),d=`string`==typeof o?(0,s.interpolateWithArgs)(o,e):o??``;if(a.has(c))if(u)d=!!e[u[1]];else if(`boolean`!=typeof d){let t=String(d).trim().toLowerCase();if(t===``||t===`true`)d=!0;else if(t===`false`)d=!1}n[v(t)]=d}return n}function _(t,e,n={}){let r=t.trim(),o=r.toLowerCase();if(!r||(0,i.validateHtmlAttrName)(r))return null;let l=`string`==typeof e?(0,s.interpolateWithArgs)(e,n):e;if(a.has(o)){let t=String(l??``).trim().toLowerCase();if(l===!1||t===`false`)return null;if(l===!0||t===``||t===`true`)return r}return`${r}="${String(l??``)}"`}function w(t,e){let n=t.trim(),r=n.toLowerCase();if(!n||(0,i.validateHtmlAttrName)(n))return null;let o=v(n);if(a.has(r)){if(e===!0)return`${o}={true}`;if(e===!1)return`${o}={false}`;let t=String(e??``).trim(),n=t.match(l);if(n)return`${o}={Boolean(values.${n[1]})}`;if(t===``||t.toLowerCase()===`true`)return`${o}={true}`;if(t.toLowerCase()===`false`)return`${o}={false}`}let c=String(e??``),u=c.trim().match(l);if(u)return`${o}={values.${u[1]} ?? ''}`;if(s.INTERPOLATION_RE.test(c)){s.INTERPOLATION_RE.lastIndex=0;let t=c.replace(/\\/g,`\\\\`).replace(/`/g,"\\`").replace(/\$\{/g,"\\${").replace(s.INTERPOLATION_RE,(t,e)=>`\${values.${e} ?? ''}`);return`${o}={\`${t}\`}`}return`${o}=${JSON.stringify(c)}`}function S(t,e={}){let n=(0,s.interpolateWithArgs)(`string`==typeof t.text?t.text:``,e),r=`string`==typeof t.bind?t.bind.trim():``;if(!r||!e||`object`!=typeof e)return n;let i=e[r];return(`string`==typeof i||`number`==typeof i?String(i):``)||n}function I(t,e={},n=0,s={},a=!0){let o=`number`==typeof e?{}:e||{},l=`number`==typeof e?e:n;return t.map((t,e)=>{if(t.visibility&&!(0,r.matchesCondition)(t.visibility,o))return``;let n=`  `.repeat(l),c=`string`==typeof t.tagBind?t.tagBind.trim():``,u=(0,i.resolveTagName)(t.tag,c?o[c]:void 0),d=t.attrs||{},f=[],m=`string`==typeof t.bind?t.bind.trim():``,p=(0,i.getMetadataBindingKey)(t),y=s[p]?.attrs||{},b=a&&e===0,h=[...(0,r.evaluateClassnames)(b?s.attrs?.classnames:null,o),...(0,r.evaluateClassnames)(d.classnames,o,t.classBind?.trim()||m||null,{interpolateStatic:!0}),...(0,r.evaluateClassnames)(y.classnames,o,p||null)];if(b){for(let[t,e]of Object.entries(s))if(t!==`attrs`&&t!==m&&t!==p)h.push(...(0,r.evaluateClassnames)(e?.attrs?.classnames,o,t));if(o.className)h.push(o.className)}if(h.length>0){let t=h.join(` `).replace(/&/g,`&amp;`).replace(/</g,`&lt;`).replace(/>/g,`&gt;`).replace(/"/g,`&quot;`);f.push(`class="${t}"`)}let g=y.id||d.id||``;if(g){let t=g.replace(/&/g,`&amp;`).replace(/"/g,`&quot;`).replace(/</g,`&lt;`).replace(/>/g,`&gt;`);f.push(`id="${t}"`)}let E={...y.style||{},...d.style||{}};if(Object.keys(E).length>0){let t=Object.entries(E).map(([t,e])=>`${t.replace(/[A-Z]/g,t=>`-${t.toLowerCase()}`)}: ${e}`).join(`; `);if(t)f.push(`style="${t}"`)}if(t.htmlAttrs&&`object`==typeof t.htmlAttrs)for(let[e,n]of Object.entries(t.htmlAttrs)){let t=_(e,n,o);if(t)f.push(t)}let v=f.length>0?`<${u} ${f.join(` `)}>`:`<${u}>`;if($.has(u))return`${n}${v}`;let A=S(t,o),w=Array.isArray(t.children)?t.children:[];if(w.length===0)return`${n}${v}${A}</${u}>`;let T=[`${n}${v}`];if(A.trim())T.push(`${n}  ${A}`);let N=I(w,o,l+1,s,!1);if(N)T.push(N);return T.push(`${n}</${u}>`),T.join(`\n`)}).filter(Boolean).join(`\n`)}function T(t,e={},n=2,a=!1,o=[]){let l=`  `.repeat(n);if(t.visibility){let{visibility:s,...i}=t;return`${l}{${(0,r.conditionExpression)(s)} && (\n${T(i,e,n+1,a,o)}\n${l})}`}let c=(t.tag||`div`).trim().toLowerCase(),u=`string`==typeof t.tagBind&&t.tagBind.trim()?t.tagBind.trim():``,d=c;if(u&&!$.has(c))d=`Tag${o.length}`,o.push(`const ${d} = ${(0,i.boundTagExpression)(c,u)};`);let f=t.attrs||{},m=`string`==typeof t.bind&&t.bind.trim()?t.bind.trim():``,p=(0,i.getMetadataBindingKey)(t),y=p&&e[p]?e[p]:null,b=a&&e.attrs&&`object`==typeof e.attrs?e.attrs:null,h=[...(0,r.collectClassnameExpressions)(b?.classnames,null),...(0,r.collectClassnameExpressions)(f.classnames,t.classBind?.trim()||m||null,{interpolateStatic:!0}),...(0,r.collectClassnameExpressions)(y?.attrs?.classnames,p||null)];if(a){for(let[t,n]of Object.entries(e))if(!(t===`attrs`||t===m||t===p)&&n?.attrs?.classnames)h.push(...(0,r.collectClassnameExpressions)(n.attrs.classnames,t));h.push(`values.className`)}let g=[];if(h.length>0)g.push(`className={[${h.join(`, `)}].filter(Boolean).join(' ')}`);let E=y?.attrs?.id||f.id||b?.id||``;if(E)g.push(`id={${JSON.stringify(E)}}`);let v={...b?.style||{},...y?.attrs?.style||{},...f.style||{}};if(Object.keys(v).length>0)g.push(`style={${JSON.stringify(v)}}`);if(t.htmlAttrs&&`object`==typeof t.htmlAttrs)for(let[e,n]of Object.entries(t.htmlAttrs)){let t=w(e,n);if(t)g.push(t)}let A=g.length>0?`<${d} ${g.join(` `)}>`:`<${d}>`;if($.has(c))return`${l}${A.slice(0,-1)} />`;let _=Array.isArray(t.children)?t.children:[],S=`string`==typeof t.text?t.text:``,I=(0,s.interpolatedTextExpression)(S);if(_.length===0){if(m){let t=S?`{values.${m} || ${I??JSON.stringify(S)}}`:`{values.${m} ?? ''}`;return`${l}${A}${t}</${d}>`}return`${l}${A}${I?`{${I}}`:S}</${d}>`}let N=[`${l}${A}`];if(m)N.push(`${l}  ${S?`{values.${m} || ${I??JSON.stringify(S)}}`:`{values.${m} ?? ''}`}`);else if(S.trim())N.push(`${l}  ${I?`{${I}}`:S}`);for(let t of _)N.push(T(t,e,n+1,!1,o));return N.push(`${l}</${d}>`),N.join(`\n`)}function N(t,e,n={},r={}){let i=function(t=``){return t.split(`-`).filter(Boolean).map(t=>t.charAt(0).toUpperCase()+t.slice(1)).join(``)}(t)||`Component`,a=[],o=e.length===1&&!e[0].visibility?T(e[0],n,2,!0,a):[`    <>`,...e.map((t,e)=>T(t,n,3,e===0,a)),`    </>`].join(`\n`),l=a.length>0?`${a.map(t=>`  ${t}`).join(`\n`)}\n`:``,c=new Set(m(e).flatMap(t=>{let e=Object.values(t.node.htmlAttrs||{}).flatMap(t=>`string`==typeof t?[...t.matchAll(s.INTERPOLATION_RE)].map(t=>t[1]):[]),n=`string`==typeof t.node.text?[...t.node.text.matchAll(s.INTERPOLATION_RE)].map(t=>t[1]):[],r=t.node.attrs?.classnames,i=(Array.isArray(r)?r:[r]).flatMap(t=>`string`==typeof t?[...t.matchAll(s.INTERPOLATION_RE)].map(t=>t[1]):[]);return[t.node.bind?.trim(),t.node.tagBind?.trim(),t.node.visibility?.attr,...e,...n,...i]}).filter(Boolean)),u=Object.entries(r||{}).filter(([t,e])=>c.has(t)&&e!==void 0),d=u.length>0?`  // Live Controls args: ${JSON.stringify(Object.fromEntries(u))}\n`:``;return`import defaultAttributes from './default-attributes.json';\nimport './styles.scss';\n\nexport default function ${i}(props) {\n  const values = { ...defaultAttributes, ...props };\n${l}${d}\n  return (\n${o}\n  );\n}\n`}},8(t,e,n){n.r(e),n.d(e,{ATTRIBUTES_LOADED_EVENT:()=>s,ATTRIBUTES_UPDATED_EVENT:()=>r,CONTROLS_PREVIEW_EVENT:()=>i,CONTROLS_PREVIEW_READY_EVENT:()=>a,LIVE_PREVIEW_CLEAR_EVENT:()=>l,LIVE_PREVIEW_EVENT:()=>o,LIVE_PREVIEW_READY_EVENT:()=>c,SCSS_PREVIEW_CLEAR_EVENT:()=>d,SCSS_PREVIEW_EVENT:()=>u,SCSS_PREVIEW_READY_EVENT:()=>f});let r=`caweb/attributes/updated`,s=`caweb/attributes/loaded`,i=`caweb/attribute-builder/controls-preview`,a=`caweb/attribute-builder/controls-preview-ready`,o=`caweb/element-builder/preview`,l=`caweb/element-builder/preview-clear`,c=`caweb/element-builder/preview-ready`,u=`caweb/scss-builder/preview`,d=`caweb/scss-builder/preview-clear`,f=`caweb/scss-builder/preview-ready`},15(t,e,n){n.r(e),n.d(e,{collectClassnameExpressions:()=>p,conditionExpression:()=>u,evaluateClassnames:()=>m,matchesCondition:()=>c,validateClassnames:()=>d,validateElementClassnames:()=>f,validateVisibilityRule:()=>l});var r=n(16);let s=new Set([`attr`,`when`,`notWhen`,`class`,`template`]),i=new Set([`attr`,`when`,`notWhen`]),a=(t,e)=>Object.prototype.hasOwnProperty.call(t,e);function o(t,e){if(!a(t,`when`)&&!a(t,`notWhen`))return`${e} requires when or notWhen.`;for(let n of[`when`,`notWhen`]){if(a(t,n)&&![`string`,`number`,`boolean`].includes(typeof t[n]))return`${e}.${n} must be a string, number, or boolean.`;if(`number`==typeof t[n]&&!Number.isFinite(t[n]))return`${e}.${n} must be a finite number.`}return null}function l(t,e){return t===void 0?null:!t||`object`!=typeof t||Array.isArray(t)?`visibility must be a rule object.`:Object.keys(t).some(t=>!i.has(t))?`visibility contains an unsupported rule property.`:`string`!=typeof t.attr||!t.attr.trim()?`visibility.attr must identify the controlling attribute.`:e&&!e.includes(t.attr)?`Unknown visibility attribute "${t.attr}".`:o(t,`visibility`)}function c(t,e={},n=null){let r=e[t.attr??n];return r!=null&&(!a(t,`when`)||r===t.when)&&(!a(t,`notWhen`)||r!==t.notWhen)}function u(t,e=null){let n=`values[${JSON.stringify(t.attr??e)}]`,r=[`${n} != null`];if(a(t,`when`))r.push(`${n} === ${JSON.stringify(t.when)}`);if(a(t,`notWhen`))r.push(`${n} !== ${JSON.stringify(t.notWhen)}`);return r.join(` && `)}function d(t,{root:e=!1,allowAttr:n=!1}={}){if(`string`==typeof t)return t.trim()?null:`classnames must not be empty.`;if(!Array.isArray(t))return`classnames must be a string or an array.`;for(let[r,i]of t.entries()){if(`string`==typeof i&&i.trim())continue;if(!i||`object`!=typeof i||Array.isArray(i))return`classnames[${r}] must be a non-empty string or a rule object.`;if(Object.keys(i).some(t=>!s.has(t)))return`classnames[${r}] contains an unsupported rule property.`;if(e&&(`string`!=typeof i.attr||!i.attr.trim()))return`classnames[${r}].attr must identify the controlling attribute.`;if(!e&&!n&&a(i,`attr`))return`classnames[${r}].attr is only supported on root rules.`;if(n&&a(i,`attr`)&&(`string`!=typeof i.attr||!i.attr.trim()))return`classnames[${r}].attr must identify the controlling attribute.`;let t=o(i,`classnames[${r}]`);if(t)return t;if(a(i,`class`)===a(i,`template`))return`classnames[${r}] requires either class or template.`;let l=i.class??i.template;if(`string`!=typeof l||!l.trim())return`classnames[${r}] must have a non-empty class or template.`}return null}function f(t,e,n,r){let s=d(t,{allowAttr:!0});if(s)return s;let i=`string`==typeof e?e.trim():``,a=`string`==typeof n?n.trim():``;if(Array.isArray(t)&&t.some(t=>`object`==typeof t))for(let e of t){if(`string`==typeof e)continue;let t=e.attr?.trim()||i||a;if(!t)return`Conditional classnames require a class rule attribute or a content binding.`;if(r&&!r.includes(t))return`Unknown class rule attribute "${t}".`}return null}function m(t,e={},n=null,{interpolateStatic:s=!1}={}){return(Array.isArray(t)?t:t?[t]:[]).flatMap(t=>{if(`string`==typeof t){let n=s?(0,r.interpolateWithArgs)(t.trim(),e):t.trim();return n?[n]:[]}let i=e[t.attr??n];return c(t,e,n)?[(t.class??t.template).replaceAll(`{{value}}`,String(i))]:[]})}function p(t,e=null,{interpolateStatic:n=!1}={}){return(Array.isArray(t)?t:t?[t]:[]).map(t=>{if(`string`==typeof t){let e=t.trim();return n&&(0,r.interpolatedTextExpression)(e)||JSON.stringify(e)}let s=`values[${JSON.stringify(t.attr??e)}]`,i=`${JSON.stringify(t.class??t.template)}.replaceAll('{{value}}', String(${s}))`;return`(${u(t,e)} ? ${i} : '')`})}},16(t,e,n){n.r(e),n.d(e,{INTERPOLATION_RE:()=>r,interpolateWithArgs:()=>s,interpolatedTextExpression:()=>i});let r=/\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}/g;function s(t,e={}){return String(t??``).replace(r,(t,n)=>e&&e[n]!==void 0&&e[n]!==null?String(e[n]):``)}function i(t){return t.match(r)?`\`${t.replace(/\\/g,`\\\\`).replace(/`/g,"\\`").replace(/\$\{/g,"\\${").replace(r,(t,e)=>`\${values.${e} ?? ''}`)}\``:null}}},s={};function i(t){var e=s[t];if(e!==void 0)return e.exports;var n=s[t]={exports:{}};return r[t](n,n.exports,i),n.exports}i.d=(t,e)=>{for(var n in e)if(i.o(e,n)&&!i.o(t,n))Object.defineProperty(t,n,{enumerable:!0,get:e[n]})},i.o=(t,e)=>Object.hasOwn(t,e),i.r=t=>Object.defineProperties(t,{[Symbol.toStringTag]:{value:`Module`},__esModule:{value:!0}});let a={};(()=>{i.r(a),i.d(a,{createValidationDecorator:()=>u,default:()=>d});var t=i(39),e=i(40),n=i(41),r=i(8),s=i(1);let o=new Map,l=(t=``)=>{let e=t.match(/^\u200B+/);return e?e[0].length:2**53-1},c=(t={},e={},n)=>{let r={};return Object.entries(e).forEach(([e,s])=>{let i=s?.validation;if(!s?.name||s?.table?.disable||!i)return;let{itemField:a,...o}=i,l=t[e];if(a&&Array.isArray(l)){for(let t of l){if(!t||`object`!=typeof t)continue;let e=n(t[a]??``,o);if(!e.valid){r[s.name]=`"${t.label||`Item`}": ${e.reason}`;break}}return}if(`string`==typeof l||o.required){let t=n(l??``,o);if(!t.valid)r[s.name]=t.reason}}),r};function u(e){if(`function`!=typeof e)throw Error(`A validation callback is required.`);return(n,i)=>{let[a]=(0,t.useArgs)(),[l,u]=(0,t.useState)(null);(0,t.useEffect)(()=>function(t,e,n){let s=t=>{if(t?.storyId===e)n(t.argTypes)};t.on(r.CONTROLS_PREVIEW_EVENT,s),t.emit(r.CONTROLS_PREVIEW_READY_EVENT,{storyId:e});return()=>t.off(r.CONTROLS_PREVIEW_EVENT,s)}(t.addons.getChannel(),i.id,t=>{u({storyId:i.id,argTypes:t})}),[i.id]),(0,t.useEffect)(()=>{let t=l?.storyId===i.id&&l.argTypes||o.get(i.id)||{},n=c(a,t,e);try{window.parent.__CAWEB_CONTROL_ERRORS__=n,window.parent.dispatchEvent(new CustomEvent(`caweb:control-errors`))}catch(t){if(t?.name!==`SecurityError`)throw t;console.warn(`Control validation cannot access a cross-origin parent frame.`,t)}},[a,i.id,l]);/*#__PURE__*/return(0,s.jsxDEV)(n,{},void 0,!1)}}let d={parameters:{layout:`fullscreen`,controls:{expanded:!0,sort:`none`},docs:{controls:{sort:`none`}}},argTypesEnhancers:[t=>{let e=Object.entries(t.argTypes||{}).sort(([,t],[,e])=>{let n=t?.priority??l(t?.table?.category),r=e?.priority??l(e?.table?.category);return n!==r?n-r:(t?.table?.category||``).localeCompare(e?.table?.category||``)}),n=Object.fromEntries(e);if(t.id)o.set(t.id,n);return n}],decorators:[e=>{let[n,r]=(0,t.useArgs)();(0,t.useEffect)(()=>{let t={};Object.keys(n).forEach(e=>{let r=e.match(/^__(.+)_includes_(.+)$/);if(!r)return;let[,s,i]=r,a=n[s],o=Array.isArray(a)&&a.some(t=>((t,e)=>`string`==typeof t?t===e:Boolean(t&&`object`==typeof t&&t.platform===e))(t,i));if(Boolean(n[e])!==o)t[e]=o});if(Object.keys(t).length>0)r(t)},[n,r]);/*#__PURE__*/return(0,s.jsxDEV)(e,{},void 0,!1)},e.elementBuilderPreviewDecorator,n.scssBuilderPreviewDecorator]}})();let o=a.createValidationDecorator,l=a.default;export{o as createValidationDecorator,l as default};
+import * as t from "storybook/preview-api";
+
+import * as e from "react";
+
+import * as r from "react/jsx-dev-runtime";
+
+var n = {
+    41(t, e, r) {
+        r.r(e), r.d(e, {
+            LIVE_PREVIEW_CLEAR_EVENT: () => c.LIVE_PREVIEW_CLEAR_EVENT,
+            LIVE_PREVIEW_EVENT: () => c.LIVE_PREVIEW_EVENT,
+            LIVE_PREVIEW_READY_EVENT: () => c.LIVE_PREVIEW_READY_EVENT,
+            elementBuilderPreviewDecorator: () => p
+        });
+        var n = r(4), i = r(40), s = r(10), a = r(18), o = r(19), l = r(11), c = r(8), u = r(1);
+        const d = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]);
+        function f(t, e = {}, r = {}, i = "root", c = !1) {
+            if (t.visibility && !(0, s.matchesCondition)(t.visibility, r)) return null;
+            const u = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "", p = (0, o.resolveTagName)(t.tag, u ? r[u] : void 0), m = t.attrs || {}, y = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", b = (0, o.getMetadataBindingKey)(t), g = b && e[b] ? e[b] : null, E = c && e.attrs && "object" == typeof e.attrs ? e.attrs : null, h = [ ...(0, s.evaluateClassnames)(E?.classnames, r), ...(0, s.evaluateClassnames)(m.classnames, r, t.classBind?.trim() || y || null), ...(0, s.evaluateClassnames)(g?.attrs?.classnames, r, b || null) ];
+            c && r.className && h.push(r.className);
+            const $ = {
+                key: i,
+                ...(0, a.resolveLiveHtmlAttrs)(t.htmlAttrs, r)
+            }, A = h.filter(Boolean).join(" ");
+            A && ($.className = A);
+            const v = g?.attrs?.id || m.id || E?.id || "", _ = (0, a.interpolateWithArgs)(v, r);
+            _ && ($.id = _);
+            const w = {
+                ...E?.style || {},
+                ...g?.attrs?.style || {},
+                ...m.style || {}
+            };
+            if (Object.keys(w).length > 0 && ($.style = (0, l.reactStyleObject)(w, r)), d.has(p)) return n.default.createElement(p, $);
+            const S = Array.isArray(t.children) ? t.children : [], N = (0, a.interpolateWithArgs)("string" == typeof t.text ? t.text : "", r), T = [];
+            return y ? T.push(r[y] || N) : N && T.push(N), S.forEach((t, n) => {
+                T.push(f(t, e, r, t.id || `${i}-${n}`, !1));
+            }), n.default.createElement(p, $, ...T);
+        }
+        function p(t, e) {
+            const [r, n] = (0, i.useState)(null);
+            if ((0, i.useEffect)(() => {
+                const t = i.addons.getChannel(), r = t => {
+                    t && t.storyId === e.id && n(t);
+                }, s = t => {
+                    t?.storyId && t.storyId !== e.id || n(e => t?.ownerId && e?.ownerId !== t.ownerId ? e : null);
+                };
+                return t.on(c.LIVE_PREVIEW_EVENT, r), t.on(c.LIVE_PREVIEW_CLEAR_EVENT, s), t.emit(c.LIVE_PREVIEW_READY_EVENT, {
+                    storyId: e.id
+                }), () => {
+                    t.off(c.LIVE_PREVIEW_EVENT, r), t.off(c.LIVE_PREVIEW_CLEAR_EVENT, s);
+                };
+            }, [ e.id ]), !r || !Array.isArray(r.elements) || 0 === r.elements.length) return (0, u.jsxDEV)(t, {}, void 0, !1);
+            const s = {
+                ...r.args || {},
+                ...e.args || {}
+            };
+            return (0, u.jsxDEV)(t, {
+                component: t => (0, u.jsxDEV)(u.Fragment, {
+                    children: r.elements.map((e, n) => f(e, r.attributes || {}, {
+                        ...s,
+                        ...t
+                    }, e.id || `live-${n}`, 0 === n))
+                }, void 0, !1)
+            }, void 0, !1);
+        }
+    },
+    42(t, e, r) {
+        r.r(e), r.d(e, {
+            scssBuilderPreviewDecorator: () => a
+        });
+        r(4);
+        var n = r(40), i = r(8), s = r(1);
+        function a(t, e) {
+            return (0, n.useEffect)(() => {
+                const t = n.addons.getChannel(), r = globalThis.__CAWEB_STORYBOOK_OPTIONS__ ?? {};
+                let s;
+                const a = new Map;
+                let o, l;
+                const c = (t, e) => {
+                    const r = t.getAttribute("data-caweb-stylesheet");
+                    if (r) return r === e;
+                    const n = (t => {
+                        const e = t.getAttribute("data-vite-dev-id");
+                        if (!e) return null;
+                        let r = e.split(/[?#]/, 1)[0];
+                        try {
+                            r = new URL(r, window.location.href).pathname;
+                        } catch {}
+                        try {
+                            return decodeURIComponent(r).replace(/\\/g, "/");
+                        } catch {
+                            return r.replace(/\\/g, "/");
+                        }
+                    })(t), i = e.replace(/\\/g, "/").replace(/^\/+/, "");
+                    return n === `/${i}` || n?.endsWith(`/${i}`);
+                }, u = t => t.hasAttribute("data-caweb-main-styles") || r.entry && c(t, r.entry), d = () => document.querySelectorAll("style[data-caweb-main-styles], style[data-caweb-stylesheet], style[data-vite-dev-id]"), f = () => {
+                    for (const [t, e] of a) null === e ? t.removeAttribute("media") : t.setAttribute("media", e);
+                    a.clear();
+                }, p = () => {
+                    if (s) {
+                        for (const t of d()) (u(t) || c(t, o)) && (a.has(t) || a.set(t, t.getAttribute("media")), t.setAttribute("media", "not all"));
+                        document.head.lastElementChild !== s && document.head.append(s);
+                    }
+                }, m = t => {
+                    t?.storyId && t.storyId !== e.id || t?.ownerId && t.ownerId !== l || (s?.remove(), s = null, f(), o = null, l = null);
+                }, y = r => {
+                    r?.storyId === e.id && "string" == typeof r.css && ("string" == typeof r.stylesheet && r.stylesheet && [ ...d() ].some(u) ? (o !== r.stylesheet && f(), o = r.stylesheet, s || (s = document.createElement("style"), s.setAttribute("data-caweb-scss-preview", "")), l = r.ownerId, s.textContent = r.css, p()) : t.emit(i.SCSS_PREVIEW_CLEAR_EVENT, {
+                        storyId: e.id,
+                        error: "The SCSS preview target or main stylesheet was not found. Restart Storybook."
+                    }));
+                }, b = new MutationObserver(p);
+                return b.observe(document.head, {
+                    childList: !0
+                }), t.on(i.SCSS_PREVIEW_EVENT, y), t.on(i.SCSS_PREVIEW_CLEAR_EVENT, m), t.emit(i.SCSS_PREVIEW_READY_EVENT, {
+                    storyId: e.id
+                }), () => {
+                    b.disconnect(), t.off(i.SCSS_PREVIEW_EVENT, y), t.off(i.SCSS_PREVIEW_CLEAR_EVENT, m), m();
+                };
+            }, [ e.id ]), (0, s.jsxDEV)(t, {}, void 0, !1);
+        }
+    },
+    4(t) {
+        t.exports = e;
+    },
+    1(t) {
+        t.exports = r;
+    },
+    40(e) {
+        e.exports = t;
+    },
+    19(t, e, r) {
+        r.r(e), r.d(e, {
+            RESERVED_HTML_ATTRS: () => i,
+            boundTagExpression: () => p,
+            getMetadataBindingKey: () => y,
+            previewableElements: () => $,
+            resolveTagName: () => f,
+            sanitizeNodesForSave: () => E,
+            validateBindings: () => b,
+            validateClassnames: () => n.validateClassnames,
+            validateElementClassnames: () => n.validateElementClassnames,
+            validateHtmlAttrName: () => u,
+            validateNode: () => g,
+            validateVisibilityRule: () => n.validateVisibilityRule
+        });
+        var n = r(10);
+        const i = new Set([ "class", "classname", "id", "style", "data-bind", "data-tag-bind" ]), s = /^[a-z][a-z0-9-]*$/, a = /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/, o = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]), l = new Map([ [ "text", "string" ], [ "color", "string" ], [ "select", "string" ], [ "radio", "string" ], [ "inline-radio", "string" ], [ "number", "number" ], [ "range", "number" ] ]), c = new Set([ "file", "object", "boolean", "check", "inline-check", "multi-select" ]);
+        function u(t) {
+            const e = String(t || "").trim();
+            return e ? a.test(e) ? i.has(e.toLowerCase()) ? `"${e}" is reserved; use its dedicated field above.` : null : `"${e}" is not a valid HTML attribute name.` : null;
+        }
+        function d(t) {
+            if ("string" != typeof t) return !1;
+            const e = t.trim().toLowerCase();
+            return s.test(e) && !o.has(e);
+        }
+        function f(t, e) {
+            const r = String(t || "div").trim().toLowerCase();
+            return d(e) ? e.trim().toLowerCase() : r;
+        }
+        function p(t, e) {
+            const r = `values[${JSON.stringify(e)}]`, n = `${r}.trim().toLowerCase()`;
+            return `typeof ${r} === 'string' && /${s.source}/.test(${n}) && !${JSON.stringify([ ...o ])}.includes(${n}) ? ${n} : ${JSON.stringify(t)}`;
+        }
+        function m(t) {
+            if (void 0 !== t) return Array.isArray(t) ? t : Object.keys(t).filter(t => "attrs" !== t);
+        }
+        function y(t) {
+            return ("string" == typeof t?.metadataBind ? t.metadataBind.trim() : "") || ("string" == typeof t?.bind ? t.bind.trim() : "");
+        }
+        function b(t, e, r) {
+            const n = m(e);
+            for (const i of [ "bind", "tagBind", "classBind", "metadataBind" ]) {
+                const s = t[i];
+                if (void 0 === s || "" === s) continue;
+                if ("string" != typeof s) return `${i} must be a string.`;
+                const a = s.trim();
+                if (!a) continue;
+                if (n && !n.includes(a)) return `Unknown ${i} attribute "${a}".`;
+                if ("classBind" === i || "metadataBind" === i) continue;
+                if (e && !Array.isArray(e)) {
+                    const t = e[a] || {}, r = "string" == typeof t.control ? t.control : t.control?.type, n = ("string" == typeof t.type ? t.type : t.type?.name) || l.get(r);
+                    if (c.has(r) || !("tagBind" === i ? "string" === n : [ "string", "number" ].includes(n))) return "tagBind" === i ? `tagBind attribute "${a}" must produce strings containing valid non-void HTML tags.` : `bind attribute "${a}" must produce string or number content, not files, objects, arrays, or booleans.`;
+                    const s = t.options ?? t.control?.options;
+                    if (Array.isArray(s)) for (const t of s) {
+                        const e = t && "object" == typeof t ? t.value : t;
+                        if ("tagBind" === i ? !d(e) : ![ "string", "number" ].includes(typeof e) || "number" == typeof e && !Number.isFinite(e)) return `${i} attribute "${a}" has an incompatible option value.`;
+                    }
+                }
+                const o = r?.[a];
+                if (null != o && "" !== o && ("tagBind" === i ? !d(o) : ![ "string", "number" ].includes(typeof o) || "number" == typeof o && !Number.isFinite(o))) return `${i} attribute "${a}" has an incompatible current value.`;
+            }
+            return null;
+        }
+        function g(t, e = "root", r, i) {
+            if (!t || "object" != typeof t || Array.isArray(t)) return `${e} must be an object.`;
+            if ("string" != typeof t.tag || !s.test(t.tag.trim())) return `${e}.tag must be a lowercase HTML tag name.`;
+            const a = m(r), o = (0, n.validateVisibilityRule)(t.visibility, a);
+            if (o) return `${e}.${o}`;
+            if (void 0 !== t.attrs) {
+                if (!t.attrs || "object" != typeof t.attrs || Array.isArray(t.attrs)) return `${e}.attrs must be an object.`;
+                if (void 0 !== t.attrs.classnames) {
+                    const r = (0, n.validateElementClassnames)(t.attrs.classnames, t.classBind, t.bind, a);
+                    if (r) return `${e}.attrs.classnames ${r}`;
+                }
+                if (void 0 !== t.attrs.id && "string" != typeof t.attrs.id) return `${e}.attrs.id must be a string.`;
+                if (void 0 !== t.attrs.style && (!t.attrs.style || "object" != typeof t.attrs.style || Array.isArray(t.attrs.style))) return `${e}.attrs.style must be an object.`;
+            }
+            const l = b(t, r, i);
+            if (l) return `${e}.${l}`;
+            if (void 0 !== t.htmlAttrs) {
+                if (!t.htmlAttrs || "object" != typeof t.htmlAttrs || Array.isArray(t.htmlAttrs)) return `${e}.htmlAttrs must be an object.`;
+                for (const [r, n] of Object.entries(t.htmlAttrs)) {
+                    if (!r.trim()) continue;
+                    const t = u(r);
+                    if (t) return `${e}.htmlAttrs ${t}`;
+                    if (null != n && ![ "string", "number", "boolean" ].includes(typeof n)) return `${e}.htmlAttrs["${r}"] must be a string, number, or boolean.`;
+                }
+            }
+            if (void 0 !== t.children) {
+                if (!Array.isArray(t.children)) return `${e}.children must be an array.`;
+                for (const [n, s] of t.children.entries()) {
+                    const t = g(s, `${e}.children[${n}]`, r, i);
+                    if (t) return t;
+                }
+            }
+            return null;
+        }
+        function E(t = [], e, r) {
+            const n = [];
+            return {
+                nodes: t.map((t, i) => {
+                    const s = g(t, `elements[${i}]`, e, r);
+                    return s && n.push(s), s ? t : h(t);
+                }),
+                errors: n
+            };
+        }
+        function h(t) {
+            return {
+                ...t,
+                htmlAttrs: Object.fromEntries(Object.entries(t.htmlAttrs || {}).filter(([t]) => t.trim()).map(([t, e]) => [ t.trim(), e ])),
+                children: (t.children || []).map(h)
+            };
+        }
+        function $(t, e, r) {
+            const i = m(e);
+            return t.map(t => {
+                const s = t.attrs?.classnames, {visibility: a, ...o} = t;
+                return {
+                    ...o,
+                    ...b({
+                        bind: t.bind
+                    }, e, r) ? {
+                        bind: ""
+                    } : {},
+                    ...b({
+                        tagBind: t.tagBind
+                    }, e, r) ? {
+                        tagBind: ""
+                    } : {},
+                    ...b({
+                        metadataBind: t.metadataBind
+                    }, e) ? {
+                        metadataBind: ""
+                    } : {},
+                    ...(0, n.validateVisibilityRule)(a, i) || void 0 === a ? {} : {
+                        visibility: a
+                    },
+                    attrs: {
+                        ...t.attrs,
+                        classnames: Array.isArray(s) ? s.filter(e => !(0, n.validateElementClassnames)([ e ], t.classBind, t.bind, i)) : s
+                    },
+                    children: $(t.children || [], e, r)
+                };
+            });
+        }
+    },
+    18(t, e, r) {
+        r.r(e), r.d(e, {
+            RESERVED_HTML_ATTRS: () => s.RESERVED_HTML_ATTRS,
+            appendChildNode: () => b,
+            createNode: () => f,
+            findNode: () => m,
+            flattenTree: () => p,
+            getClassRuleOperator: () => c,
+            interpolateWithArgs: () => i.interpolateWithArgs,
+            interpolatedTextExpression: () => i.interpolatedTextExpression,
+            makeNodeId: () => d,
+            moveSibling: () => h,
+            previewHtml: () => N,
+            previewJsx: () => O,
+            previewableElements: () => s.previewableElements,
+            removeNode: () => g,
+            resolveLiveHtmlAttrs: () => v,
+            resolvePreviewText: () => S,
+            resolveTagName: () => s.resolveTagName,
+            restoreNode: () => E,
+            setClassRuleOperator: () => u,
+            updateNode: () => y,
+            validateHtmlAttrName: () => s.validateHtmlAttrName
+        });
+        var n = r(10), i = r(11), s = r(19);
+        const a = new Set([ "checked", "disabled", "hidden", "multiple", "muted", "open", "readonly", "required", "selected" ]), o = {
+            for: "htmlFor",
+            tabindex: "tabIndex",
+            readonly: "readOnly",
+            maxlength: "maxLength",
+            minlength: "minLength",
+            colspan: "colSpan",
+            rowspan: "rowSpan",
+            autocomplete: "autoComplete",
+            autofocus: "autoFocus",
+            contenteditable: "contentEditable",
+            crossorigin: "crossOrigin",
+            datetime: "dateTime",
+            enctype: "encType",
+            formaction: "formAction",
+            inputmode: "inputMode",
+            novalidate: "noValidate",
+            spellcheck: "spellCheck",
+            srcdoc: "srcDoc",
+            srcset: "srcSet",
+            usemap: "useMap"
+        }, l = /^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;
+        function c(t) {
+            const e = Object.hasOwn(t, "when"), r = Object.hasOwn(t, "notWhen");
+            return e && r ? "both" : e ? "when" : r ? "notWhen" : "";
+        }
+        function u(t, e) {
+            const {when: r, notWhen: n, ...i} = t;
+            return {
+                ...i,
+                [e]: "when" === e ? r ?? n ?? "" : n ?? r ?? ""
+            };
+        }
+        function d() {
+            return `el-${Math.random().toString(36).slice(2, 9)}`;
+        }
+        function f(t = "div") {
+            return {
+                id: d(),
+                tag: t,
+                tagBind: "",
+                metadataBind: "",
+                attrs: {
+                    classnames: [],
+                    id: "",
+                    style: {}
+                },
+                htmlAttrs: {},
+                text: "",
+                bind: "",
+                children: []
+            };
+        }
+        function p(t, e = 0, r = null, n = []) {
+            return t.forEach((i, s) => {
+                n.push({
+                    node: i,
+                    depth: e,
+                    parentId: r,
+                    index: s,
+                    siblingCount: t.length
+                }), Array.isArray(i.children) && i.children.length > 0 && p(i.children, e + 1, i.id, n);
+            }), n;
+        }
+        function m(t, e) {
+            for (const r of t) {
+                if (r.id === e) return r;
+                if (Array.isArray(r.children)) {
+                    const t = m(r.children, e);
+                    if (t) return t;
+                }
+            }
+            return null;
+        }
+        function y(t, e, r) {
+            return t.map(t => t.id === e ? r(t) : Array.isArray(t.children) && t.children.length > 0 ? {
+                ...t,
+                children: y(t.children, e, r)
+            } : t);
+        }
+        function b(t, e, r) {
+            return e ? y(t, e, t => ({
+                ...t,
+                children: [ ...t.children || [], r ]
+            })) : [ ...t, r ];
+        }
+        function g(t, e) {
+            return t.filter(t => t.id !== e).map(t => ({
+                ...t,
+                children: Array.isArray(t.children) ? g(t.children, e) : []
+            }));
+        }
+        function E(t, e) {
+            const {node: r, parentId: n, index: i, beforeId: s, afterId: a} = e;
+            if (p([ r ]).map(t => t.node.id).some(e => m(t, e))) throw new Error("An element from the deleted subtree already exists.");
+            if (n && !m(t, n)) throw new Error("The deleted element’s parent no longer exists.");
+            const o = t => {
+                const e = [ ...t ], n = e.findIndex(t => t.id === a), o = e.findIndex(t => t.id === s), l = -1 !== n ? n : -1 !== o ? o + 1 : Math.min(i, e.length);
+                return e.splice(l, 0, r), e;
+            };
+            return n ? y(t, n, t => ({
+                ...t,
+                children: o(t.children || [])
+            })) : o(t);
+        }
+        function h(t, e, r) {
+            const n = t.findIndex(t => t.id === e);
+            if (-1 !== n) {
+                const e = n + r;
+                if (e < 0 || e >= t.length) return t;
+                const i = [ ...t ], [s] = i.splice(n, 1), a = t[e];
+                if (!$.has(a.tag)) {
+                    const t = [ ...a.children || [] ];
+                    return t.splice(r < 0 ? t.length : 0, 0, s), i[i.findIndex(t => t.id === a.id)] = {
+                        ...a,
+                        children: t
+                    }, i;
+                }
+                return i.splice(e, 0, s), i;
+            }
+            for (const [n, i] of t.entries()) {
+                const s = i.children || [], a = s.findIndex(t => t.id === e);
+                if (-1 !== a && (a + r < 0 || a + r >= s.length)) {
+                    const e = [ ...s ], [o] = e.splice(a, 1), l = [ ...t ];
+                    return l[n] = {
+                        ...i,
+                        children: e
+                    }, l.splice(n + (r < 0 ? 0 : 1), 0, o), l;
+                }
+                const o = h(s, e, r);
+                if (o !== s) {
+                    const e = [ ...t ];
+                    return e[n] = {
+                        ...i,
+                        children: o
+                    }, e;
+                }
+            }
+            return t;
+        }
+        const $ = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]);
+        function A(t) {
+            const e = t.trim().toLowerCase();
+            return o[e] || t.trim();
+        }
+        function v(t = {}, e = {}) {
+            const r = {};
+            for (const [n, o] of Object.entries(t)) {
+                const t = n.trim();
+                if (!t || (0, s.validateHtmlAttrName)(t)) continue;
+                const c = t.toLowerCase(), u = String(o ?? "").trim().match(l);
+                let d = "string" == typeof o ? (0, i.interpolateWithArgs)(o, e) : o ?? "";
+                if (a.has(c)) if (u) d = Boolean(e[u[1]]); else if ("boolean" != typeof d) {
+                    const t = String(d).trim().toLowerCase();
+                    "" === t || "true" === t ? d = !0 : "false" === t && (d = !1);
+                }
+                r[A(t)] = d;
+            }
+            return r;
+        }
+        function _(t, e, r = {}) {
+            const n = t.trim(), o = n.toLowerCase();
+            if (!n || (0, s.validateHtmlAttrName)(n)) return null;
+            const l = "string" == typeof e ? (0, i.interpolateWithArgs)(e, r) : e;
+            if (a.has(o)) {
+                const t = String(l ?? "").trim().toLowerCase();
+                if (!1 === l || "false" === t) return null;
+                if (!0 === l || "" === t || "true" === t) return n;
+            }
+            return `${n}="${String(l ?? "")}"`;
+        }
+        function w(t, e) {
+            const r = t.trim(), n = r.toLowerCase();
+            if (!r || (0, s.validateHtmlAttrName)(r)) return null;
+            const o = A(r);
+            if (a.has(n)) {
+                if (!0 === e) return `${o}={true}`;
+                if (!1 === e) return `${o}={false}`;
+                const t = String(e ?? "").trim(), r = t.match(l);
+                if (r) return `${o}={Boolean(values.${r[1]})}`;
+                if ("" === t || "true" === t.toLowerCase()) return `${o}={true}`;
+                if ("false" === t.toLowerCase()) return `${o}={false}`;
+            }
+            const c = String(e ?? ""), u = c.trim().match(l);
+            if (u) return `${o}={values.${u[1]} ?? ''}`;
+            if (i.INTERPOLATION_RE.test(c)) {
+                i.INTERPOLATION_RE.lastIndex = 0;
+                return `${o}={\`${c.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(i.INTERPOLATION_RE, (t, e) => `\${values.${e} ?? ''}`)}\`}`;
+            }
+            return `${o}=${JSON.stringify(c)}`;
+        }
+        function S(t, e = {}) {
+            const r = (0, i.interpolateWithArgs)("string" == typeof t.text ? t.text : "", e), n = "string" == typeof t.bind ? t.bind.trim() : "";
+            if (!n || !e || "object" != typeof e) return r;
+            const s = e[n];
+            return ("string" == typeof s || "number" == typeof s ? String(s) : "") || r;
+        }
+        function N(t, e = {}, r = 0, a = {}, o = !0) {
+            const l = "number" == typeof e ? {} : e || {}, c = "number" == typeof e ? e : r;
+            return t.map((t, e) => {
+                if (t.visibility && !(0, n.matchesCondition)(t.visibility, l)) return "";
+                const r = "  ".repeat(c), u = "string" == typeof t.tagBind ? t.tagBind.trim() : "", d = (0, s.resolveTagName)(t.tag, u ? l[u] : void 0), f = t.attrs || {}, p = [], m = "string" == typeof t.bind ? t.bind.trim() : "", y = (0, s.getMetadataBindingKey)(t), b = a[y]?.attrs || {}, g = o && 0 === e, E = [ ...(0, n.evaluateClassnames)(g ? a.attrs?.classnames : null, l), ...(0, n.evaluateClassnames)(f.classnames, l, t.classBind?.trim() || m || null), ...(0, n.evaluateClassnames)(b.classnames, l, y || null) ];
+                if (g && l.className && E.push(l.className), E.length > 0) {
+                    const t = E.join(" ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+                    p.push(`class="${t}"`);
+                }
+                const h = b.id || f.id || (g ? a.attrs?.id : "") || "", A = (0, i.interpolateWithArgs)(h, l);
+                if (A) {
+                    const t = A.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                    p.push(`id="${t}"`);
+                }
+                const v = (0, i.reactStyleObject)({
+                    ...b.style || {},
+                    ...f.style || {}
+                }, l);
+                if (Object.keys(v).length > 0) {
+                    const t = Object.entries(v).map(([t, e]) => `${t.replace(/[A-Z]/g, t => `-${t.toLowerCase()}`)}: ${e}`).join("; ");
+                    t && p.push(`style="${t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`);
+                }
+                if (t.htmlAttrs && "object" == typeof t.htmlAttrs) for (const [e, r] of Object.entries(t.htmlAttrs)) {
+                    const t = _(e, r, l);
+                    t && p.push(t);
+                }
+                const w = p.length > 0 ? `<${d} ${p.join(" ")}>` : `<${d}>`;
+                if ($.has(d)) return `${r}${w}`;
+                const T = S(t, l), O = Array.isArray(t.children) ? t.children : [];
+                if (0 === O.length) return `${r}${w}${T}</${d}>`;
+                const I = [ `${r}${w}` ];
+                T.trim() && I.push(`${r}  ${T}`);
+                const R = N(O, l, c + 1, a, !1);
+                return R && I.push(R), I.push(`${r}</${d}>`), I.join("\n");
+            }).filter(Boolean).join("\n");
+        }
+        function T(t, e = {}, r = 2, a = !1, o = []) {
+            const l = "  ".repeat(r);
+            if (t.visibility) {
+                const {visibility: i, ...s} = t;
+                return `${l}{${(0, n.conditionExpression)(i)} && (\n${T(s, e, r + 1, a, o)}\n${l})}`;
+            }
+            const c = (t.tag || "div").trim().toLowerCase(), u = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "";
+            let d = c;
+            u && !$.has(c) && (d = `Tag${o.length}`, o.push(`const ${d} = ${(0, s.boundTagExpression)(c, u)};`));
+            const f = t.attrs || {}, p = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", m = (0, s.getMetadataBindingKey)(t), y = m && e[m] ? e[m] : null, b = a && e.attrs && "object" == typeof e.attrs ? e.attrs : null, g = [ ...(0, n.collectClassnameExpressions)(b?.classnames, null), ...(0, n.collectClassnameExpressions)(f.classnames, t.classBind?.trim() || p || null), ...(0, n.collectClassnameExpressions)(y?.attrs?.classnames, m || null) ];
+            a && g.push("values.className");
+            const E = [];
+            g.length > 0 && E.push(`className={[${g.join(", ")}].filter(Boolean).join(' ')}`);
+            const h = y?.attrs?.id || f.id || b?.id || "";
+            if (h) {
+                const t = "string" == typeof h ? (0, i.interpolatedTextExpression)(h) : null;
+                E.push(`id={${t ?? JSON.stringify(h)}}`);
+            }
+            const A = {
+                ...b?.style || {},
+                ...y?.attrs?.style || {},
+                ...f.style || {}
+            };
+            if (Object.keys(A).length > 0 && E.push(`style={${(0, i.styleObjectExpression)(A)}}`), t.htmlAttrs && "object" == typeof t.htmlAttrs) for (const [e, r] of Object.entries(t.htmlAttrs)) {
+                const t = w(e, r);
+                t && E.push(t);
+            }
+            const v = E.length > 0 ? `<${d} ${E.join(" ")}>` : `<${d}>`;
+            if ($.has(c)) return `${l}${v.slice(0, -1)} />`;
+            const _ = Array.isArray(t.children) ? t.children : [], S = "string" == typeof t.text ? t.text : "", N = (0, i.interpolatedTextExpression)(S);
+            if (0 === _.length) {
+                if (p) {
+                    return `${l}${v}${S ? `{values.${p} || ${N ?? JSON.stringify(S)}}` : `{values.${p} ?? ''}`}</${d}>`;
+                }
+                return `${l}${v}${N ? `{${N}}` : S}</${d}>`;
+            }
+            const O = [ `${l}${v}` ];
+            p ? O.push(`${l}  ${S ? `{values.${p} || ${N ?? JSON.stringify(S)}}` : `{values.${p} ?? ''}`}`) : S.trim() && O.push(`${l}  ${N ? `{${N}}` : S}`);
+            for (const t of _) O.push(T(t, e, r + 1, !1, o));
+            return O.push(`${l}</${d}>`), O.join("\n");
+        }
+        function O(t, e, r = {}, n = {}) {
+            const s = function(t = "") {
+                return t.split("-").filter(Boolean).map(t => t.charAt(0).toUpperCase() + t.slice(1)).join("");
+            }(t) || "Component", a = [], o = 1 !== e.length || e[0].visibility ? [ "    <>", ...e.map((t, e) => T(t, r, 3, 0 === e, a)), "    </>" ].join("\n") : T(e[0], r, 2, !0, a), l = a.length > 0 ? `${a.map(t => `  ${t}`).join("\n")}\n` : "", c = new Set(p(e).flatMap(t => {
+                const e = Object.values(t.node.htmlAttrs || {}).flatMap(t => "string" == typeof t ? [ ...t.matchAll(i.INTERPOLATION_RE) ].map(t => t[1]) : []), r = "string" == typeof t.node.text ? [ ...t.node.text.matchAll(i.INTERPOLATION_RE) ].map(t => t[1]) : [], n = t.node.attrs?.classnames, s = (Array.isArray(n) ? n : [ n ]).flatMap(t => "string" == typeof t ? [ ...t.matchAll(i.INTERPOLATION_RE) ].map(t => t[1]) : []);
+                return [ t.node.bind?.trim(), t.node.tagBind?.trim(), t.node.visibility?.attr, ...e, ...r, ...s ];
+            }).filter(Boolean)), u = Object.entries(n || {}).filter(([t, e]) => c.has(t) && void 0 !== e);
+            return `import defaultAttributes from './default-attributes.json';\nimport './styles.scss';\n\nexport default function ${s}(props) {\n  const values = { ...defaultAttributes, ...props };\n${l}${u.length > 0 ? `  // Live Controls args: ${JSON.stringify(Object.fromEntries(u))}\n` : ""}\n  return (\n${o}\n  );\n}\n`;
+        }
+    },
+    8(t, e, r) {
+        r.r(e), r.d(e, {
+            ATTRIBUTES_LOADED_EVENT: () => i,
+            ATTRIBUTES_UPDATED_EVENT: () => n,
+            CONTROLS_PREVIEW_EVENT: () => s,
+            CONTROLS_PREVIEW_READY_EVENT: () => a,
+            ELEMENTS_SAVED_EVENT: () => u,
+            LIVE_PREVIEW_CLEAR_EVENT: () => l,
+            LIVE_PREVIEW_EVENT: () => o,
+            LIVE_PREVIEW_READY_EVENT: () => c,
+            SCSS_PREVIEW_CLEAR_EVENT: () => f,
+            SCSS_PREVIEW_EVENT: () => d,
+            SCSS_PREVIEW_READY_EVENT: () => p
+        });
+        const n = "caweb/attributes/updated", i = "caweb/attributes/loaded", s = "caweb/attribute-builder/controls-preview", a = "caweb/attribute-builder/controls-preview-ready", o = "caweb/element-builder/preview", l = "caweb/element-builder/preview-clear", c = "caweb/element-builder/preview-ready", u = "caweb/element-builder/saved", d = "caweb/scss-builder/preview", f = "caweb/scss-builder/preview-clear", p = "caweb/scss-builder/preview-ready";
+    },
+    14(t, e, r) {
+        r.r(e), r.d(e, {
+            applyPriorityOrder: () => s,
+            buildArgTypes: () => a,
+            buildArgs: () => o,
+            default: () => l
+        });
+        const n = (t = {}) => Object.entries(t).filter(([t]) => "attrs" !== t), i = t => t?.priority ?? t?.table?.category?.match(/^\u200B+/)?.[0].length ?? Number.MAX_SAFE_INTEGER;
+        function s(t, e = {}) {
+            const r = Object.entries(t), n = new Map;
+            for (const [, t] of r) {
+                const e = t?.table?.category || "", r = i(t);
+                n.set(e, Math.min(n.get(e) ?? Number.MAX_SAFE_INTEGER, r));
+            }
+            const s = [ ...r ].sort(([, t], [, e]) => {
+                const r = t?.table?.category || "", s = e?.table?.category || "";
+                return r !== s ? n.get(r) - n.get(s) || r.localeCompare(s) : i(t) - i(e);
+            }), a = Object.fromEntries(s), o = {};
+            for (const [t] of s) Object.prototype.hasOwnProperty.call(e, t) && (o[t] = e[t]);
+            for (const [t, r] of Object.entries(e)) Object.prototype.hasOwnProperty.call(o, t) || (o[t] = r);
+            return {
+                argTypes: a,
+                args: o
+            };
+        }
+        const a = (t = {}, e = {}) => {
+            const r = {}, i = ((t = {}) => {
+                const e = new Map;
+                n(t).forEach(([, t]) => {
+                    if (!t?.category || "number" != typeof t.priority || t.priority <= 0) return;
+                    const r = e.get(t.category);
+                    (void 0 === r || t.priority < r) && e.set(t.category, t.priority);
+                });
+                const r = new Map;
+                return e.forEach((t, e) => {
+                    r.set(e, "​".repeat(t));
+                }), r;
+            })(t);
+            var a;
+            return (a = n(t), [ ...a ].sort(([, t], [, e]) => (t?.priority ?? Number.MAX_SAFE_INTEGER) - (e?.priority ?? Number.MAX_SAFE_INTEGER))).forEach(([t, n]) => {
+                let s = n.if;
+                if (n.if && "includes" in n.if) {
+                    const t = n.if.arg, e = n.if.includes, i = `__${t}_includes_${String(e)}`;
+                    r[i] = {
+                        priority: n.priority,
+                        control: !1,
+                        table: {
+                            disable: !0
+                        }
+                    }, s = {
+                        arg: i,
+                        truthy: !0
+                    };
+                }
+                const a = n.category && i.get(n.category) || "", o = {
+                    name: n.label ?? n.name,
+                    description: n.description,
+                    ...void 0 !== n.priority && {
+                        priority: n.priority
+                    },
+                    ...n.validation && {
+                        validation: n.validation
+                    },
+                    ...s && {
+                        if: s
+                    },
+                    table: {
+                        category: n.category ? `${a}${n.category}` : n.category,
+                        defaultValue: {
+                            summary: "string" == typeof e[t] ? e[t] : JSON.stringify(e[t])
+                        }
+                    }
+                };
+                !1 === n.control ? (o.control = !1, n.options && (o.options = n.options)) : n.options ? (o.options = n.options, n.control && "object" == typeof n.control ? o.control = {
+                    type: n.control.type || "select",
+                    ...n.control,
+                    ...n.labels && !n.control.labels && {
+                        labels: n.labels
+                    }
+                } : o.control = {
+                    type: n.control || "select",
+                    ...n.labels && {
+                        labels: n.labels
+                    }
+                }) : (void 0 !== n.type && (o.type = {
+                    name: n.type,
+                    required: n.required ?? !1
+                }), n.control ? o.control = n.control : "array" === n.type || "object" === n.type ? o.control = "object" : "boolean" === n.type ? o.control = "boolean" : "number" === n.type ? o.control = "number" : "string" === n.type && (o.control = "text")), r[t] = o;
+            }), s(r).argTypes;
+        }, o = (t = {}, e = {}) => {
+            const r = {
+                ...e
+            }, i = Object.fromEntries(n(t));
+            return Object.values(i).forEach(t => {
+                if (t?.if && "includes" in t.if) {
+                    const e = t.if.arg, n = t.if.includes, i = `__${e}_includes_${String(n)}`, s = r[e];
+                    r[i] = Array.isArray(s) && s.some(t => "string" == typeof t ? t === n : t && "object" == typeof t && t.platform === n);
+                }
+            }), s(i, r).args;
+        }, l = a;
+    },
+    10(t, e, r) {
+        r.r(e), r.d(e, {
+            collectClassnameExpressions: () => m,
+            conditionExpression: () => u,
+            evaluateClassnames: () => p,
+            matchesCondition: () => c,
+            validateClassnames: () => d,
+            validateElementClassnames: () => f,
+            validateVisibilityRule: () => l
+        });
+        var n = r(11);
+        const i = new Set([ "attr", "when", "notWhen", "class", "template" ]), s = new Set([ "attr", "when", "notWhen" ]), a = (t, e) => Object.prototype.hasOwnProperty.call(t, e);
+        function o(t, e) {
+            if (!a(t, "when") && !a(t, "notWhen")) return `${e} requires when or notWhen.`;
+            for (const r of [ "when", "notWhen" ]) {
+                if (a(t, r) && ![ "string", "number", "boolean" ].includes(typeof t[r])) return `${e}.${r} must be a string, number, or boolean.`;
+                if ("number" == typeof t[r] && !Number.isFinite(t[r])) return `${e}.${r} must be a finite number.`;
+            }
+            return null;
+        }
+        function l(t, e) {
+            return void 0 === t ? null : !t || "object" != typeof t || Array.isArray(t) ? "visibility must be a rule object." : Object.keys(t).some(t => !s.has(t)) ? "visibility contains an unsupported rule property." : "string" == typeof t.attr && t.attr.trim() ? e && !e.includes(t.attr) ? `Unknown visibility attribute "${t.attr}".` : o(t, "visibility") : "visibility.attr must identify the controlling attribute.";
+        }
+        function c(t, e = {}, r = null) {
+            const n = e[t.attr ?? r];
+            return !(null == n || a(t, "when") && n !== t.when || a(t, "notWhen") && n === t.notWhen);
+        }
+        function u(t, e = null) {
+            const r = `values[${JSON.stringify(t.attr ?? e)}]`, n = [ `${r} != null` ];
+            return a(t, "when") && n.push(`${r} === ${JSON.stringify(t.when)}`), a(t, "notWhen") && n.push(`${r} !== ${JSON.stringify(t.notWhen)}`), n.join(" && ");
+        }
+        function d(t, {root: e = !1, allowAttr: r = !1} = {}) {
+            if ("string" == typeof t) return t.trim() ? null : "classnames must not be empty.";
+            if (!Array.isArray(t)) return "classnames must be a string or an array.";
+            for (const [n, s] of t.entries()) {
+                if ("string" == typeof s && s.trim()) continue;
+                if (!s || "object" != typeof s || Array.isArray(s)) return `classnames[${n}] must be a non-empty string or a rule object.`;
+                if (Object.keys(s).some(t => !i.has(t))) return `classnames[${n}] contains an unsupported rule property.`;
+                if (e && ("string" != typeof s.attr || !s.attr.trim())) return `classnames[${n}].attr must identify the controlling attribute.`;
+                if (!e && !r && a(s, "attr")) return `classnames[${n}].attr is only supported on root rules.`;
+                if (r && a(s, "attr") && ("string" != typeof s.attr || !s.attr.trim())) return `classnames[${n}].attr must identify the controlling attribute.`;
+                const t = o(s, `classnames[${n}]`);
+                if (t) return t;
+                if (a(s, "class") === a(s, "template")) return `classnames[${n}] requires either class or template.`;
+                const l = s.class ?? s.template;
+                if ("string" != typeof l || !l.trim()) return `classnames[${n}] must have a non-empty class or template.`;
+            }
+            return null;
+        }
+        function f(t, e, r, n) {
+            const i = d(t, {
+                allowAttr: !0
+            });
+            if (i) return i;
+            const s = "string" == typeof e ? e.trim() : "", a = "string" == typeof r ? r.trim() : "";
+            if (Array.isArray(t) && t.some(t => "object" == typeof t)) for (const e of t) {
+                if ("string" == typeof e) continue;
+                const t = e.attr?.trim() || s || a;
+                if (!t) return "Conditional classnames require a class rule attribute or a content binding.";
+                if (n && !n.includes(t)) return `Unknown class rule attribute "${t}".`;
+            }
+            return null;
+        }
+        function p(t, e = {}, r = null, {interpolateStatic: i = !0} = {}) {
+            return (Array.isArray(t) ? t : t ? [ t ] : []).flatMap(t => {
+                if ("string" == typeof t) {
+                    const r = i ? (0, n.interpolateWithArgs)(t.trim(), e) : t.trim();
+                    return r ? [ r ] : [];
+                }
+                const s = e[t.attr ?? r];
+                if (!c(t, e, r)) return [];
+                return [ (t.class ?? t.template).replaceAll("{{value}}", String(s)) ];
+            });
+        }
+        function m(t, e = null, {interpolateStatic: r = !0} = {}) {
+            return (Array.isArray(t) ? t : t ? [ t ] : []).map(t => {
+                if ("string" == typeof t) {
+                    const e = t.trim();
+                    return r && (0, n.interpolatedTextExpression)(e) || JSON.stringify(e);
+                }
+                const i = `values[${JSON.stringify(t.attr ?? e)}]`, s = `${JSON.stringify(t.class ?? t.template)}.replaceAll('{{value}}', String(${i}))`;
+                return `(${u(t, e)} ? ${s} : '')`;
+            });
+        }
+    },
+    11(t, e, r) {
+        r.r(e), r.d(e, {
+            INTERPOLATION_RE: () => n,
+            interpolateWithArgs: () => o,
+            interpolatedTextExpression: () => l,
+            reactStyleObject: () => i,
+            styleObjectExpression: () => a
+        });
+        const n = /\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}/g;
+        function i(t = {}, e) {
+            return Object.fromEntries(Object.entries(t).map(([t, r]) => [ t.startsWith("--") ? t : t.replace(/^-ms-/, "ms-").replace(/-([a-z])/g, (t, e) => e.toUpperCase()), void 0 === e ? r : s(r, e) ]));
+        }
+        function s(t, e) {
+            if ("string" != typeof t) return t;
+            const r = t.match(/^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/);
+            return r ? e[r[1]] ?? "" : o(t, e);
+        }
+        function a(t = {}) {
+            return `{${Object.entries(i(t)).map(([t, e]) => {
+                const r = "string" == typeof e ? e.match(/^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/) : null, n = r ? `values.${r[1]} ?? ''` : "string" == typeof e ? l(e) : null;
+                return `${JSON.stringify(t)}: ${n ? `(${n})` : JSON.stringify(e)}`;
+            }).join(", ")}}`;
+        }
+        function o(t, e = {}) {
+            return String(t ?? "").replace(n, (t, r) => e && void 0 !== e[r] && null !== e[r] ? String(e[r]) : "");
+        }
+        function l(t) {
+            if (!t.match(n)) return null;
+            return `\`${t.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(n, (t, e) => `\${values.${e} ?? ''}`)}\``;
+        }
+    }
+}, i = {};
+
+function s(t) {
+    var e = i[t];
+    if (void 0 !== e) return e.exports;
+    var r = i[t] = {
+        exports: {}
+    };
+    return n[t](r, r.exports, s), r.exports;
+}
+
+s.d = (t, e) => {
+    for (var r in e) s.o(e, r) && !s.o(t, r) && Object.defineProperty(t, r, {
+        enumerable: !0,
+        get: e[r]
+    });
+}, s.o = (t, e) => Object.hasOwn(t, e), s.r = t => Object.defineProperties(t, {
+    [Symbol.toStringTag]: {
+        value: "Module"
+    },
+    __esModule: {
+        value: !0
+    }
+});
+
+let a = {};
+
+(() => {
+    s.r(a), s.d(a, {
+        createValidationDecorator: () => u,
+        default: () => d
+    });
+    var t = s(40), e = s(41), r = s(42), n = s(8), i = s(14), o = s(1);
+    const l = new Map, c = (t = {}, e = {}, r) => {
+        const n = {};
+        return Object.entries(e).forEach(([e, i]) => {
+            const s = i?.validation;
+            if (!i?.name || i?.table?.disable || !s) return;
+            const {itemField: a, ...o} = s, l = t[e];
+            if (a && Array.isArray(l)) for (const t of l) {
+                if (!t || "object" != typeof t) continue;
+                const e = r(t[a] ?? "", o);
+                if (!e.valid) {
+                    n[i.name] = `"${t.label || "Item"}": ${e.reason}`;
+                    break;
+                }
+            } else if ("string" == typeof l || o.required) {
+                const t = r(l ?? "", o);
+                t.valid || (n[i.name] = t.reason);
+            }
+        }), n;
+    };
+    function u(e) {
+        if ("function" != typeof e) throw new Error("A validation callback is required.");
+        return (r, i) => {
+            const [s] = (0, t.useArgs)(), [a, u] = (0, t.useState)(null);
+            return (0, t.useEffect)(() => function(t, e, r) {
+                const i = t => {
+                    t?.storyId === e && r(t.argTypes);
+                };
+                return t.on(n.CONTROLS_PREVIEW_EVENT, i), t.emit(n.CONTROLS_PREVIEW_READY_EVENT, {
+                    storyId: e
+                }), () => t.off(n.CONTROLS_PREVIEW_EVENT, i);
+            }(t.addons.getChannel(), i.id, t => {
+                u({
+                    storyId: i.id,
+                    argTypes: t
+                });
+            }), [ i.id ]), (0, t.useEffect)(() => {
+                const t = a?.storyId === i.id && a.argTypes || l.get(i.id) || {}, r = c(s, t, e);
+                try {
+                    window.parent.__CAWEB_CONTROL_ERRORS__ = r, window.parent.dispatchEvent(new CustomEvent("caweb:control-errors"));
+                } catch (t) {
+                    if ("SecurityError" !== t?.name) throw t;
+                    console.warn("Control validation cannot access a cross-origin parent frame.", t);
+                }
+            }, [ s, i.id, a ]), (0, o.jsxDEV)(r, {}, void 0, !1);
+        };
+    }
+    const d = {
+        parameters: {
+            layout: "fullscreen",
+            controls: {
+                expanded: !0,
+                sort: "none"
+            },
+            docs: {
+                controls: {
+                    sort: "none"
+                }
+            }
+        },
+        argTypesEnhancers: [ t => {
+            const {argTypes: e} = (0, i.applyPriorityOrder)(t.argTypes || {});
+            return t.id && l.set(t.id, e), e;
+        } ],
+        decorators: [ e => {
+            const [r, n] = (0, t.useArgs)();
+            return (0, t.useEffect)(() => {
+                const t = {};
+                Object.keys(r).forEach(e => {
+                    const n = e.match(/^__(.+)_includes_(.+)$/);
+                    if (!n) return;
+                    const [, i, s] = n, a = r[i], o = Array.isArray(a) && a.some(t => ((t, e) => "string" == typeof t ? t === e : Boolean(t && "object" == typeof t && t.platform === e))(t, s));
+                    Boolean(r[e]) !== o && (t[e] = o);
+                }), Object.keys(t).length > 0 && n(t);
+            }, [ r, n ]), (0, o.jsxDEV)(e, {}, void 0, !1);
+        }, e.elementBuilderPreviewDecorator, r.scssBuilderPreviewDecorator ]
+    };
+})();
+
+const o = a.createValidationDecorator, l = a.default;
+
+export { o as createValidationDecorator, l as default };
