@@ -115,7 +115,7 @@ export function validateElementClassnames(classnames, classBind, bind, attribute
 }
 
 /** Resolve class rules to their current rendered class-name strings. */
-export function evaluateClassnames(classnames, values = {}, attributeKey = null, { interpolateStatic = false } = {}) {
+export function evaluateClassnames(classnames, values = {}, attributeKey = null, { interpolateStatic = true } = {}) {
   const rules = Array.isArray(classnames) ? classnames : classnames ? [classnames] : [];
   return rules.flatMap((rule) => {
     if (typeof rule === 'string') {
@@ -130,7 +130,7 @@ export function evaluateClassnames(classnames, values = {}, attributeKey = null,
 }
 
 /** Convert class rules into source expressions for generated components. */
-export function collectClassnameExpressions(classnames, attributeKey = null, { interpolateStatic = false } = {}) {
+export function collectClassnameExpressions(classnames, attributeKey = null, { interpolateStatic = true } = {}) {
   const rules = Array.isArray(classnames) ? classnames : classnames ? [classnames] : [];
   return rules.map((rule) => {
     if (typeof rule === 'string') {

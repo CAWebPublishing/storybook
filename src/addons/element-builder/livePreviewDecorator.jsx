@@ -4,6 +4,7 @@ import { addons, useEffect, useState } from 'storybook/preview-api';
 import { evaluateClassnames, matchesCondition } from '../../utils/classnameRules.js';
 import { interpolateWithArgs, resolveLiveHtmlAttrs } from './treeModel.js';
 import { getMetadataBindingKey, resolveTagName } from './enforcement.js';
+import { reactStyleObject } from '../../utils/interpolation.js';
 import { LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '../shared/events.js';
 
 export { LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '../shared/events.js';
@@ -47,17 +48,11 @@ function renderLiveNode(node, attributes = {}, values = {}, key = 'root', isRoot
 
   const classes = [
     ...evaluateClassnames(rootAttrs?.classnames, values),
-    ...evaluateClassnames(attrs.classnames, values, node.classBind?.trim() || bindKey || null, { interpolateStatic: true }),
+    ...evaluateClassnames(attrs.classnames, values, node.classBind?.trim() || bindKey || null),
     ...evaluateClassnames(boundDef?.attrs?.classnames, values, metadataKey || null),
   ];
 
   if (isRoot) {
-    for (const [attrKey, def] of Object.entries(attributes)) {
-      if (attrKey === 'attrs' || attrKey === bindKey || attrKey === metadataKey) continue;
-      if (def?.attrs?.classnames) {
-        classes.push(...evaluateClassnames(def.attrs.classnames, values, attrKey));
-      }
-    }
     if (values.className) {
       classes.push(values.className);
     }
@@ -69,7 +64,8 @@ function renderLiveNode(node, attributes = {}, values = {}, key = 'root', isRoot
     props.className = className;
   }
 
-  const resolvedId = boundDef?.attrs?.id || attrs.id || rootAttrs?.id || '';
+  const rawId = boundDef?.attrs?.id || attrs.id || rootAttrs?.id || '';
+  const resolvedId = interpolateWithArgs(rawId, values);
   if (resolvedId) {
     props.id = resolvedId;
   }
@@ -80,7 +76,7 @@ function renderLiveNode(node, attributes = {}, values = {}, key = 'root', isRoot
     ...(attrs.style || {}),
   };
   if (Object.keys(mergedStyle).length > 0) {
-    props.style = mergedStyle;
+    props.style = reactStyleObject(mergedStyle, values);
   }
 
   if (VOID_TAGS.has(tag)) {
@@ -144,17 +140,19 @@ export function elementBuilderPreviewDecorator(Story, context) {
     ...(context.args || {}),
   };
 
-  return (
+  /** Render the draft at the original component position inside story decorators. */
+  const DraftComponent = (values) => (
     <>
       {draft.elements.map((node, idx) =>
         renderLiveNode(
           node,
           draft.attributes || {},
-          mergedValues,
+          { ...mergedValues, ...values },
           node.id || `live-${idx}`,
           idx === 0
         )
       )}
     </>
   );
+  return <Story component={DraftComponent} />;
 }

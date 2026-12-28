@@ -1,10 +1,12 @@
 // .storybook/addons/attribute-builder/index.jsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { STORY_PREPARED } from 'storybook/internal/core-events';
-import { addons, types, useStorybookApi } from 'storybook/manager-api';
+import { STORY_ARGS_UPDATED, STORY_PREPARED } from 'storybook/internal/core-events';
+import { addons, types, useArgs, useStorybookApi } from 'storybook/manager-api';
 import builderConfig from './builder.json';
 import { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT, CONTROLS_PREVIEW_READY_EVENT } from '../shared/events.js';
 import { validateAttributeRequirements } from '../../utils/attributeRequirements.js';
+import { evaluateClassnames } from '../../utils/classnameRules.js';
+import { interpolateWithArgs } from '../../utils/interpolation.js';
 import {
   ROOT_ATTRS_KEY,
   getOrderedAttributeKeys,
@@ -40,6 +42,19 @@ const ADDON_ID = 'caweb/attribute-builder';
 const PANEL_ID = `${ADDON_ID}/panel`;
 const deletedAttributesByDir = new Map();
 export { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT } from '../shared/events.js';
+
+/** Resolve HTML attribute templates and class rules without changing saved metadata. */
+function resolvePreviewAttrs(attrs, values, attributeKey = null) {
+  if (!attrs) return {};
+  const resolved = { ...attrs };
+  if (attrs.classnames !== undefined) {
+    resolved.classnames = evaluateClassnames(attrs.classnames, values, attributeKey).join(' ');
+  }
+  if (attrs.id !== undefined) {
+    resolved.id = interpolateWithArgs(attrs.id, values);
+  }
+  return resolved;
+}
 
 /** Count editable attribute definitions, excluding the special root attrs entry. */
 function countAttributes(attributes = {}) {
@@ -118,8 +133,11 @@ function AttributeBuilderTitle() {
 /** Render the attribute editor and coordinate its persisted and preview state. */
 function AttributeBuilderPanel() {
   const api = useStorybookApi();
+  const [managerArgs] = useArgs();
   const story = api.getCurrentStoryData();
   const storyId = story?.id || '';
+  const [observedArgs, setObservedArgs] = useState(null);
+  const storyArgs = observedArgs?.storyId === storyId ? observedArgs.args : managerArgs || {};
   const storyTitle = story?.title || '';
   const defaultCategory =
     storyTitle.split('/').pop()?.trim() ||
@@ -292,6 +310,7 @@ function AttributeBuilderPanel() {
     const owner = previewOwner.current;
     const handlePrepared = (prepared) => {
       if (prepared.id !== storyId) return;
+      setObservedArgs({ storyId, args: prepared.args || {} });
       if (refreshControlsPreview(storyId, owner, prepared.argTypes)) {
         setPreviewVersion((version) => version + 1);
       }
@@ -299,10 +318,15 @@ function AttributeBuilderPanel() {
     const handlePreviewReady = (payload) => {
       if (payload?.storyId === storyId) sendControlsPreview(api, storyId, owner);
     };
+    const handleArgsUpdated = (payload) => {
+      if (payload.storyId === storyId) setObservedArgs({ storyId, args: payload.args });
+    };
     channel.on(STORY_PREPARED, handlePrepared);
+    channel.on(STORY_ARGS_UPDATED, handleArgsUpdated);
     channel.on(CONTROLS_PREVIEW_READY_EVENT, handlePreviewReady);
     return () => {
       channel.off(STORY_PREPARED, handlePrepared);
+      channel.off(STORY_ARGS_UPDATED, handleArgsUpdated);
       channel.off(CONTROLS_PREVIEW_READY_EVENT, handlePreviewReady);
       try {
         Promise.resolve(clearControlsPreview(api, storyId, owner)).catch((error) => {
@@ -561,7 +585,9 @@ function AttributeBuilderPanel() {
       const rootAttrs = formToRootAttrs(form);
       const previewRoot = rootAttrs ? { attrs: rootAttrs } : {};
       previewText = JSON.stringify(
-        previewTab === 'defaults' ? existingDefaults : previewRoot,
+        previewTab === 'defaults' ? existingDefaults
+          : previewTab === 'resolved' ? { attrs: resolvePreviewAttrs(rootAttrs, storyArgs) }
+            : previewRoot,
         null,
         2
       );
@@ -571,7 +597,9 @@ function AttributeBuilderPanel() {
       previewText = JSON.stringify(
         previewTab === 'defaults'
           ? { [previewKey]: defaultValue }
-          : { [previewKey]: definition },
+          : previewTab === 'resolved'
+            ? { [previewKey]: { attrs: resolvePreviewAttrs(definition.attrs, storyArgs, key) } }
+            : { [previewKey]: definition },
         null,
         2
       );
@@ -714,6 +742,13 @@ function AttributeBuilderPanel() {
             style={previewTabButtonStyle(previewTab === 'defaults')}
           >
             default-attributes.json
+          </button>
+          <button
+            type="button"
+            onClick={() => setPreviewTab('resolved')}
+            style={previewTabButtonStyle(previewTab === 'resolved')}
+          >
+            Resolved attrs
           </button>
         </div>
         <pre style={previewPreStyle}>

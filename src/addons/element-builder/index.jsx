@@ -16,6 +16,7 @@ import {
   LIVE_PREVIEW_EVENT,
   LIVE_PREVIEW_CLEAR_EVENT,
   LIVE_PREVIEW_READY_EVENT,
+  ELEMENTS_SAVED_EVENT,
 } from '../shared/events.js';
 import {
   formStyle,
@@ -185,6 +186,7 @@ function ElementBuilderPanel({ active }) {
   const [elements, setElements] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [styleDraft, setStyleDraft] = useState('{}');
+  const [styleError, setStyleError] = useState('');
   const [attributesMap, setAttributesMap] = useState({});
   const [previewMode, setPreviewMode] = useState('html');
   const [livePreview, setLivePreview] = useState(true);
@@ -267,6 +269,7 @@ function ElementBuilderPanel({ active }) {
       setElements(loaded);
       setSelectedId(initialNode?.id || '');
       setStyleDraft(JSON.stringify(initialNode?.attrs?.style || {}, null, 2));
+      setStyleError('');
       setIsDirty(false);
       setLoadedDir(cleanDir);
       const history = (deletedElementsByDir.get(cleanDir) || [])
@@ -368,6 +371,7 @@ function ElementBuilderPanel({ active }) {
   function selectNode(node) {
     setSelectedId(node.id);
     setStyleDraft(JSON.stringify(node.attrs?.style || {}, null, 2));
+    setStyleError('');
     if (componentDir.trim() && node.id) {
       window.sessionStorage.setItem(selectionStorageKey(componentDir), node.id);
     }
@@ -400,6 +404,10 @@ function ElementBuilderPanel({ active }) {
 
   async function handleSave(e) {
     e.preventDefault();
+    if (styleError) {
+      setStatus(`Validation error: ${styleError}`);
+      return;
+    }
     const { nodes: cleanedElements, errors } = sanitizeNodesForSave(elements, attributesMap, storyArgs);
     if (errors.length > 0) {
       setStatus(`Validation error: ${errors[0]}`);
@@ -429,6 +437,7 @@ function ElementBuilderPanel({ active }) {
         .map((entry) => ({ ...entry, persisted: true }));
       deletedElementsByDir.set(dir, history);
       setDeletions(history);
+      addons.getChannel().emit(ELEMENTS_SAVED_EVENT, { componentDir: dir });
       setStatus(`Saved elements.json, ${slug}.html, and ${slug}.jsx (story refreshes via HMR).`);
     } catch (err) {
       setStatus(`Error: ${err.message}`);
@@ -543,14 +552,16 @@ function ElementBuilderPanel({ active }) {
             <div style={treeActionsStyle}>
               <button
                 type="button"
-                disabled={selectedRow.index <= 0}
+                disabled={selectedRow.parentId === null && selectedRow.index <= 0}
+                aria-label="Move element up"
                 onClick={() => updateElements((prev) => moveSibling(prev, selectedId, -1))}
               >
                 ↑
               </button>
               <button
                 type="button"
-                disabled={selectedRow.index >= selectedRow.siblingCount - 1}
+                disabled={selectedRow.parentId === null && selectedRow.index >= selectedRow.siblingCount - 1}
+                aria-label="Move element down"
                 onClick={() => updateElements((prev) => moveSibling(prev, selectedId, 1))}
               >
                 ↓
@@ -580,6 +591,7 @@ function ElementBuilderPanel({ active }) {
                   updateElements(() => next);
                   setSelectedId(fallback?.id || '');
                   setStyleDraft(JSON.stringify(fallback?.attrs?.style || {}, null, 2));
+                  setStyleError('');
                 }}
               >
                 Delete
@@ -848,22 +860,27 @@ function ElementBuilderPanel({ active }) {
                 style={monoTextareaStyle}
                 rows={2}
                 value={styleDraft}
+                placeholder={'{"background-color":"blue"}'}
                 onChange={(e) => {
                   const raw = e.target.value;
                   setStyleDraft(raw);
                   try {
                     const parsed = JSON.parse(raw || '{}');
                     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                      setStyleError('');
                       mutateSelected((n) => ({
                         ...n,
                         attrs: { ...n.attrs, style: parsed },
                       }));
+                    } else {
+                      setStyleError('Style must be a JSON object.');
                     }
-                  } catch {
-                    // Wait for valid JSON before updating node state.
+                  } catch (error) {
+                    setStyleError(`Invalid style JSON: ${error.message}`);
                   }
                 }}
               />
+              {styleError && <small style={errorTextStyle}>{styleError}</small>}
             </label>
             <details style={detailsStyle}>
               <summary style={detailsSummaryStyle}>

@@ -195,6 +195,8 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
     const dependencies = {
       React,
       useStorybookApi: () => ({ getCurrentStoryData: () => ({ id: 'card', title: 'Components/Card' }) }),
+      addons: { getElements: () => ({}) },
+      types: { PANEL: 'panel' },
       useRef: () => ({ current: null }),
       useState: () => {
         const slot = index++;

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import { restoreNode } from '@caweb/storybook/addons/element-builder/treeModel.js';
+import { findNode, flattenTree, moveSibling, restoreNode } from '../src/addons/element-builder/treeModel.js';
 import { buildArgTypes } from '@caweb/storybook/utils/buildArgTypes.js';
 
 test('restoring a deleted subtree preserves later edits and reports missing parents or duplicate IDs', () => {
@@ -22,8 +23,110 @@ test('restoring a deleted subtree preserves later edits and reports missing pare
   assert.throws(() => restoreNode([], deletion), /parent no longer exists/);
 });
 
+test('moving boundary children promotes intact subtrees before or after their parent without mutating the tree', () => {
+  const child = { id: 'child', tag: 'span', children: [{ id: 'descendant', tag: 'b', children: [] }] };
+  const sibling = { id: 'sibling', tag: 'img', children: [] };
+  const parent = { id: 'parent', tag: 'section', text: 'Keep', children: [child, sibling] };
+  const tree = [{ id: 'before', children: [] }, parent, { id: 'after', children: [] }];
+  const original = structuredClone(tree);
+  const up = moveSibling(tree, child.id, -1);
+  assert.deepEqual(up.map((node) => node.id), ['before', 'child', 'parent', 'after']);
+  assert.strictEqual(up[1], child);
+  assert.deepEqual(up[2], { ...parent, children: [sibling] });
+  const reordered = moveSibling(tree, child.id, 1);
+  assert.deepEqual(reordered[1].children, [sibling, child]);
+  const down = moveSibling(reordered, child.id, 1);
+  assert.deepEqual(down.map((node) => node.id), ['before', 'parent', 'child', 'after']);
+  assert.strictEqual(down[2], child);
+  assert.deepEqual(tree, original);
+  assert.strictEqual(moveSibling(tree, 'before', -1), tree);
+  assert.strictEqual(moveSibling(tree, 'after', 1), tree);
+  assert.strictEqual(moveSibling(tree, 'missing', 1), tree);
+});
+
+test('moving an only child out of a nested parent crosses exactly one level', () => {
+  const child = { id: 'child', children: [] };
+  const parent = { id: 'parent', children: [child] };
+  const tree = [{ id: 'grandparent', children: [parent] }];
+  for (const offset of [-1, 1]) {
+    const moved = moveSibling(tree, child.id, offset);
+    assert.equal(moved.length, 1);
+    assert.equal(moved[0].id, 'grandparent');
+    assert.deepEqual(moved[0].children, offset < 0
+      ? [child, { ...parent, children: [] }]
+      : [{ ...parent, children: [] }, child]);
+  }
+});
+
+test('repeated moves traverse nested sibling subtrees in both directions without losing descendants', () => {
+  const moved = { id: 'moved', tag: 'section', children: [{ id: 'kept', tag: 'b', children: [] }] };
+  const branch = { id: 'branch', tag: 'div', children: [
+    { id: 'nested', tag: 'div', children: [{ id: 'leaf', tag: 'p', children: [] }] },
+  ] };
+  for (const offset of [-1, 1]) {
+    const original = offset < 0 ? [branch, moved] : [moved, branch];
+    const snapshot = structuredClone(original);
+    let tree = moveSibling(original, 'moved', offset);
+    assert.deepEqual(findNode(tree, 'branch').children.map((node) => node.id),
+      offset < 0 ? ['nested', 'moved'] : ['moved', 'nested']);
+    tree = moveSibling(tree, 'moved', offset);
+    assert.deepEqual(findNode(tree, 'nested').children.map((node) => node.id),
+      offset < 0 ? ['leaf', 'moved'] : ['moved', 'leaf']);
+    tree = moveSibling(tree, 'moved', offset);
+    assert.deepEqual(findNode(tree, 'leaf').children, [moved]);
+    tree = moveSibling(tree, 'moved', offset);
+    assert.deepEqual(findNode(tree, 'nested').children.map((node) => node.id),
+      offset < 0 ? ['moved', 'leaf'] : ['leaf', 'moved']);
+    tree = moveSibling(tree, 'moved', offset);
+    assert.deepEqual(findNode(tree, 'branch').children.map((node) => node.id),
+      offset < 0 ? ['moved', 'nested'] : ['nested', 'moved']);
+    tree = moveSibling(tree, 'moved', offset);
+    assert.deepEqual(tree.map((node) => node.id), offset < 0 ? ['moved', 'branch'] : ['branch', 'moved']);
+    assert.strictEqual(findNode(tree, 'moved'), moved);
+    assert.deepEqual(original, snapshot);
+  }
+});
+
+test('anchor movement visits its containing div, empty heading, and outer divs, then reverses exactly', () => {
+  const anchor = { id: 'anchor', tag: 'a', htmlAttrs: { href: '/card' }, children: [
+    { id: 'label', tag: 'span', text: 'Read more', children: [] },
+  ] };
+  const tree = [{ id: 'outer', tag: 'div', children: [
+    { id: 'inner', tag: 'div', children: [
+      { id: 'heading', tag: 'h4', text: 'Title' },
+      { id: 'body', tag: 'div', children: [anchor] },
+    ] },
+  ] }];
+  const original = structuredClone(tree);
+  const positions = [
+    { parentId: 'inner', index: 1 },
+    { parentId: 'heading', index: 0 },
+    { parentId: 'inner', index: 0 },
+    { parentId: 'outer', index: 0 },
+  ];
+  const snapshots = [tree];
+  let moved = tree;
+  for (const position of positions) {
+    moved = moveSibling(moved, 'anchor', -1);
+    const row = flattenTree(moved).find((entry) => entry.node.id === 'anchor');
+    assert.equal(row.parentId, position.parentId);
+    assert.equal(row.index, position.index);
+    assert.strictEqual(row.node, anchor);
+    snapshots.push(moved);
+  }
+  for (let index = snapshots.length - 2; index >= 0; index -= 1) {
+    moved = moveSibling(moved, 'anchor', 1);
+    assert.deepEqual(flattenTree(moved).map(({ node, parentId, index: siblingIndex }) =>
+      ({ id: node.id, parentId, index: siblingIndex })),
+    flattenTree(snapshots[index]).map(({ node, parentId, index: siblingIndex }) =>
+      ({ id: node.id, parentId, index: siblingIndex })));
+    assert.strictEqual(findNode(moved, 'anchor'), anchor);
+  }
+  assert.deepEqual(tree, original);
+});
+
 /** Mount a builder against mocked Storybook state and APIs for interaction tests. */
-async function createHarness(builder) {
+async function createHarness(builder, { elementsEnabled = false } = {}) {
   const channel = new EventEmitter();
   const instances = [];
   let current;
@@ -52,6 +155,9 @@ async function createHarness(builder) {
   const response = (data) => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => data });
   const fetch = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : {};
+    if (url.startsWith('/__caweb/scss')) {
+      return response({ source: '.card {}', revision: 'revision' });
+    }
     if (url === '/__caweb/attributes/restore') {
       const saved = deleted.get(body.restoreToken);
       attributes = { ...attributes, [saved.key]: saved.definition };
@@ -117,17 +223,18 @@ async function createHarness(builder) {
     register: (_id, callback) => callback(),
     add: (_id, config) => { renderPanel = config.render; },
     getChannel: () => channel,
-    getElements: () => ({}),
+    getElements: () => elementsEnabled ? { 'caweb/element-builder/panel': {} } : {},
   };
   const manager = { addons, types: { PANEL: 'panel' }, useStorybookApi: () => api, useArgs: () => [story.args, () => {}] };
   const result = await build({
     entryPoints: [fileURLToPath(new URL(`../src/addons/${builder}-builder/index.jsx`, import.meta.url))], bundle: true,
-    format: 'cjs', platform: 'node', write: false, external: ['react', 'storybook/*'],
+    format: 'cjs', platform: 'node', write: false, external: ['react', 'storybook/*', 'postcss', 'postcss-scss', 'postcss-selector-parser'],
   });
   const require = (name) => {
     if (name === 'react') return hooks;
     if (name === 'storybook/manager-api') return manager;
     if (name === 'storybook/internal/core-events') return { STORY_ARGS_UPDATED: 'args', STORY_PREPARED: 'prepared' };
+    if (['postcss', 'postcss-scss', 'postcss-selector-parser'].includes(name)) return createRequire(import.meta.url)(name);
     throw new Error(`Unexpected dependency: ${name}`);
   };
   const storage = new Map();
@@ -136,7 +243,8 @@ async function createHarness(builder) {
   Function('require', 'module', 'exports', 'fetch', 'window', result.outputFiles[0].text)(
     require, module, module.exports, fetch, window
   );
-  const Component = renderPanel({ active: true }).type;
+  const rendered = renderPanel({ active: true });
+  const Component = builder === 'scss' ? rendered.props.children.type : rendered.type;
   function mount() {
     const instance = { slots: [], index: 0, effects: [], changed: true };
     instances.push(instance);
@@ -181,12 +289,27 @@ async function createHarness(builder) {
     setAttributes: (value) => { attributes = value; defaults = {}; },
     getElements: () => elements,
     getStory: () => story,
+    channel,
     updateArgs: (updates) => {
       story.args = { ...story.args, ...updates };
       channel.emit('args', { storyId: story.id, args: story.args });
     },
   };
 }
+
+test('SCSS Builder shows the element output pane only when Element Builder is enabled', async () => {
+  for (const elementsEnabled of [false, true]) {
+    const app = await createHarness('scss', { elementsEnabled });
+    const instance = app.mount();
+    await app.settle();
+    const preview = app.find(instance, (node) => node.type?.name === 'ElementOutputPreview');
+    assert.equal(preview.length, elementsEnabled ? 1 : 0);
+    if (elementsEnabled) {
+      assert.equal(preview[0].props.componentDir, 'src/components/card');
+      assert.equal(preview[0].props.storyId, 'scss-story');
+    }
+  }
+});
 
 test('Attribute Builder category edits immediately update Controls metadata', async () => {
   const app = await createHarness('attribute');
@@ -210,6 +333,65 @@ test('Attribute Builder category edits immediately update Controls metadata', as
   section().props.update('category', '');
   app.flush();
   assert.equal(app.getStory().argTypes.title.table.category, '');
+});
+
+test('Attribute Builder resolves root templates as Controls change while preserving generated JSON', async () => {
+  const app = await createHarness('attribute');
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ attrs: {
+    classnames: ['card card-{{layout}}', { attr: 'show', when: false, class: 'hidden' }],
+    id: 'card-{{layout}}-{{count}}',
+  } });
+  app.updateArgs({ layout: 'standout', show: false, count: 0 });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '__root_attrs__' } });
+  app.flush();
+  const output = () => JSON.parse(app.find(instance, (node) => node.type === 'pre')[0].props.children);
+  const raw = output();
+  assert.equal(raw.attrs.classnames[0], 'card card-{{layout}}');
+  app.button(instance, 'Resolved attrs').props.onClick();
+  app.flush();
+  assert.deepEqual(output(), { attrs: { classnames: 'card card-standout hidden', id: 'card-standout-0' } });
+  app.updateArgs({ layout: 'understated', show: true, count: null });
+  app.flush();
+  assert.deepEqual(output(), { attrs: { classnames: 'card card-understated', id: 'card-understated-' } });
+  app.button(instance, 'attributes.json').props.onClick();
+  app.flush();
+  assert.deepEqual(output(), raw);
+});
+
+test('Attribute Builder resolves selected attribute rules and unsaved templates without modifying defaults', async () => {
+  const app = await createHarness('attribute');
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ title: { label: 'Title', description: 'Heading', type: 'string', attrs: {
+    classnames: ['title-{{layout}}', { when: 'Hello', template: 'has-{{value}}' }],
+    id: 'title-{{count}}',
+  } } });
+  app.updateArgs({ title: 'Hello', layout: 'standout', count: 0 });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: 'title' } });
+  app.flush();
+  const output = () => JSON.parse(app.find(instance, (node) => node.type === 'pre')[0].props.children);
+  const raw = output();
+  app.button(instance, 'Resolved attrs').props.onClick();
+  app.flush();
+  assert.deepEqual(output(), { title: { attrs: { classnames: 'title-standout has-Hello', id: 'title-0' } } });
+  app.find(instance, (node) => node.type?.name === 'HtmlAttrsSection')[0].props.update('attrsId', 'edited-{{layout}}');
+  app.flush();
+  app.updateArgs({ title: '', layout: 'default' });
+  app.flush();
+  assert.deepEqual(output(), { title: { attrs: { classnames: 'title-default', id: 'edited-default' } } });
+  app.button(instance, 'attributes.json').props.onClick();
+  app.flush();
+  assert.deepEqual(output().title.attrs.classnames, raw.title.attrs.classnames);
+  assert.equal(output().title.attrs.id, 'edited-{{layout}}');
+  app.button(instance, 'default-attributes.json').props.onClick();
+  app.flush();
+  assert.deepEqual(output(), { title: '' });
 });
 
 test('Attribute Builder panels synchronize loads and deletions without discarding the other draft', async () => {
@@ -247,6 +429,31 @@ test('Attribute Builder panels synchronize loads and deletions without discardin
   await app.button(second, 'Delete').props.onClick();
   app.flush();
   assert.equal(app.find(first, (node) => node.type === 'option').some((node) => node.props.value === 'fresh'), false);
+});
+
+test('Element Builder enables boundary movement and saves children outside their parent', async () => {
+  for (const direction of ['up', 'down']) {
+    const app = await createHarness('element');
+    const instance = app.mount();
+    await app.settle();
+    const saves = [];
+    app.channel.on('caweb/element-builder/saved', (payload) => saves.push(payload));
+    app.button(instance, '<span>').props.onClick();
+    app.flush();
+    const action = () => app.find(instance, (node) =>
+      node.type === 'button' && node.props['aria-label'] === `Move element ${direction}`)[0];
+    assert.equal(action().props.disabled, false);
+    action().props.onClick();
+    app.flush();
+    assert.equal(action().props.disabled, true);
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    app.flush();
+    const saved = app.getElements();
+    assert.deepEqual(saved.map((node) => node.id), direction === 'up' ? ['child', 'root'] : ['root', 'child']);
+    assert.deepEqual(saved.find((node) => node.id === 'root').children, []);
+    assert.equal(saved.find((node) => node.id === 'child').text, 'Child');
+    assert.deepEqual(saves, [{ componentDir: 'src/components/card' }]);
+  }
 });
 
 test('Element Builder restores saved deletions as a draft without losing later edits', async () => {
@@ -355,6 +562,23 @@ test('Element Builder shows read-only bound tags and blocks incompatible content
   app.flush();
   assert.equal(app.getElements()[0].bind, 'title');
   assert.equal(app.getStory().args.heading, 'h3');
+});
+
+test('Element Builder reports invalid style JSON and saves valid CSS property names', async () => {
+  const app = await createHarness('element');
+  const instance = app.mount();
+  await app.settle();
+  const editor = () => app.find(instance, (node) => node.type === 'textarea' &&
+    node.props.placeholder === '{"background-color":"blue"}')[0];
+  editor().props.onChange({ target: { value: '{ background-color: blue }' } });
+  app.flush();
+  assert.ok(app.find(instance, (node) => node.type === 'small' &&
+    typeof node.props.children === 'string' && node.props.children.startsWith('Invalid style JSON:')).length);
+  editor().props.onChange({ target: { value: '{"background-color":"blue"}' } });
+  app.flush();
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.deepEqual(app.getElements()[0].attrs.style, { 'background-color': 'blue' });
 });
 
 test('Element Builder filters suggestions by rendered tag without restricting custom attributes', async () => {

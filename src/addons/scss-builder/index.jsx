@@ -3,6 +3,7 @@ import { addons, types, useStorybookApi } from 'storybook/manager-api';
 import { guessDirFromTitle } from '../attribute-builder/formModel.js';
 import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '../shared/events.js';
 import { addNestedRule, addRule, parseStyles, removeRule, updateRule } from './model.js';
+import { ElementOutputPreview } from './ElementOutputPreview.jsx';
 import config from './builder.json';
 import {
   formStyle, fieldStyle, inputStyle, legendStyle, toolbarStyle, textareaStyle, rowStyle,
@@ -307,6 +308,9 @@ function ScssBuilderPanel() {
           <small>Keep imports and wrap added or edited sections in scss-docs markers.</small>
         </fieldset>
       </div>
+      {loadedDir && addons.getElements(types.PANEL)?.['caweb/element-builder/panel'] && (
+        <ElementOutputPreview storyId={storyId} componentDir={loadedDir} />
+      )}
     </div>
   );
 }

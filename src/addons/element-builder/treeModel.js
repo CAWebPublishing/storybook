@@ -1,6 +1,6 @@
 // .storybook/addons/element-builder/treeModel.js
 import { collectClassnameExpressions, conditionExpression, evaluateClassnames, matchesCondition } from '../../utils/classnameRules.js';
-import { INTERPOLATION_RE, interpolateWithArgs, interpolatedTextExpression } from '../../utils/interpolation.js';
+import { INTERPOLATION_RE, interpolateWithArgs, interpolatedTextExpression, reactStyleObject, styleObjectExpression } from '../../utils/interpolation.js';
 import { boundTagExpression, getMetadataBindingKey, resolveTagName, validateHtmlAttrName } from './enforcement.js';
 
 export { interpolateWithArgs, interpolatedTextExpression } from '../../utils/interpolation.js';
@@ -175,7 +175,7 @@ export function restoreNode(nodes, deletion) {
     : insert(nodes);
 }
 
-/** Move a node by an offset among its current siblings. */
+/** Move through siblings and their subtrees, promoting children at parent boundaries. */
 export function moveSibling(nodes, targetId, offset) {
   const idx = nodes.findIndex((node) => node.id === targetId);
   if (idx !== -1) {
@@ -185,15 +185,36 @@ export function moveSibling(nodes, targetId, offset) {
     }
     const copy = [...nodes];
     const [moved] = copy.splice(idx, 1);
+    const neighbor = nodes[nextIdx];
+    if (!VOID_TAGS.has(neighbor.tag)) {
+      const children = [...(neighbor.children || [])];
+      children.splice(offset < 0 ? children.length : 0, 0, moved);
+      copy[copy.findIndex((node) => node.id === neighbor.id)] = { ...neighbor, children };
+      return copy;
+    }
     copy.splice(nextIdx, 0, moved);
     return copy;
   }
-  return nodes.map((node) => ({
-    ...node,
-    children: Array.isArray(node.children)
-      ? moveSibling(node.children, targetId, offset)
-      : [],
-  }));
+  for (const [parentIndex, parent] of nodes.entries()) {
+    const children = parent.children || [];
+    const childIndex = children.findIndex((child) => child.id === targetId);
+    if (childIndex !== -1 && (childIndex + offset < 0 || childIndex + offset >= children.length)) {
+      const nextChildren = [...children];
+      const [moved] = nextChildren.splice(childIndex, 1);
+      const next = [...nodes];
+      next[parentIndex] = { ...parent, children: nextChildren };
+      // Cross only one parent boundary per click, retaining the moved node's descendants.
+      next.splice(parentIndex + (offset < 0 ? 0 : 1), 0, moved);
+      return next;
+    }
+    const nextChildren = moveSibling(children, targetId, offset);
+    if (nextChildren !== children) {
+      const next = [...nodes];
+      next[parentIndex] = { ...parent, children: nextChildren };
+      return next;
+    }
+  }
+  return nodes;
 }
 
 const VOID_TAGS = new Set([
@@ -348,15 +369,10 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
       const root = isRoot && index === 0;
       const classes = [
         ...evaluateClassnames(root ? attributes.attrs?.classnames : null, safeArgs),
-        ...evaluateClassnames(attrs.classnames, safeArgs, node.classBind?.trim() || bindKey || null, { interpolateStatic: true }),
+        ...evaluateClassnames(attrs.classnames, safeArgs, node.classBind?.trim() || bindKey || null),
         ...evaluateClassnames(inheritedAttrs.classnames, safeArgs, metadataKey || null),
       ];
       if (root) {
-        for (const [key, definition] of Object.entries(attributes)) {
-          if (key !== 'attrs' && key !== bindKey && key !== metadataKey) {
-            classes.push(...evaluateClassnames(definition?.attrs?.classnames, safeArgs, key));
-          }
-        }
         if (safeArgs.className) classes.push(safeArgs.className);
       }
       if (classes.length > 0) {
@@ -367,17 +383,18 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
           .replace(/"/g, '&quot;');
         parts.push(`class="${classValue}"`);
       }
-      const resolvedId = inheritedAttrs.id || attrs.id || '';
+      const rawId = inheritedAttrs.id || attrs.id || (root ? attributes.attrs?.id : '') || '';
+      const resolvedId = interpolateWithArgs(rawId, safeArgs);
       if (resolvedId) {
         const escapedId = resolvedId.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         parts.push(`id="${escapedId}"`);
       }
-      const mergedStyle = { ...(inheritedAttrs.style || {}), ...(attrs.style || {}) };
+      const mergedStyle = reactStyleObject({ ...(inheritedAttrs.style || {}), ...(attrs.style || {}) }, safeArgs);
       if (Object.keys(mergedStyle).length > 0) {
         const inline = Object.entries(mergedStyle)
           .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${v}`)
           .join('; ');
-        if (inline) parts.push(`style="${inline}"`);
+        if (inline) parts.push(`style="${inline.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`);
       }
       if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
         for (const [attrName, attrVal] of Object.entries(node.htmlAttrs)) {
@@ -442,19 +459,11 @@ function previewNodeJsx(
 
   const classExprs = [
     ...collectClassnameExpressions(rootAttrs?.classnames, null),
-    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null, { interpolateStatic: true }),
+    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null),
     ...collectClassnameExpressions(boundDef?.attrs?.classnames, metadataKey || null),
   ];
 
   if (isRoot) {
-    for (const [attrKey, def] of Object.entries(attributes)) {
-      if (attrKey === 'attrs' || attrKey === bindKey || attrKey === metadataKey) continue;
-      if (def?.attrs?.classnames) {
-        classExprs.push(
-          ...collectClassnameExpressions(def.attrs.classnames, attrKey)
-        );
-      }
-    }
     classExprs.push('values.className');
   }
 
@@ -465,7 +474,8 @@ function previewNodeJsx(
 
   const resolvedId = boundDef?.attrs?.id || attrs.id || rootAttrs?.id || '';
   if (resolvedId) {
-    jsxProps.push(`id={${JSON.stringify(resolvedId)}}`);
+    const idExpression = typeof resolvedId === 'string' ? interpolatedTextExpression(resolvedId) : null;
+    jsxProps.push(`id={${idExpression ?? JSON.stringify(resolvedId)}}`);
   }
 
   const mergedStyle = {
@@ -474,7 +484,7 @@ function previewNodeJsx(
     ...(attrs.style || {}),
   };
   if (Object.keys(mergedStyle).length > 0) {
-    jsxProps.push(`style={${JSON.stringify(mergedStyle)}}`);
+    jsxProps.push(`style={${styleObjectExpression(mergedStyle)}}`);
   }
 
   if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {

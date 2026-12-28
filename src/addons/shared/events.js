@@ -6,6 +6,7 @@ export const CONTROLS_PREVIEW_READY_EVENT = 'caweb/attribute-builder/controls-pr
 export const LIVE_PREVIEW_EVENT = 'caweb/element-builder/preview';
 export const LIVE_PREVIEW_CLEAR_EVENT = 'caweb/element-builder/preview-clear';
 export const LIVE_PREVIEW_READY_EVENT = 'caweb/element-builder/preview-ready';
+export const ELEMENTS_SAVED_EVENT = 'caweb/element-builder/saved';
 export const SCSS_PREVIEW_EVENT = 'caweb/scss-builder/preview';
 export const SCSS_PREVIEW_CLEAR_EVENT = 'caweb/scss-builder/preview-clear';
 export const SCSS_PREVIEW_READY_EVENT = 'caweb/scss-builder/preview-ready';

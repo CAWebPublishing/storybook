@@ -67,6 +67,10 @@ The editable **Generated Output Preview** shares the other builders' preview
 styling. Its layout places the structured editor beside the preview in wide
 panels and stacks them in narrow panels. The `layout` settings in `builder.json`
 control the breakpoint and structured-editor width.
+When Element Builder is enabled, its HTML and JSX output preview appears below
+the SCSS editor for the loaded directory. It shows saved elements only, updates
+after an Element Builder save, and reflects current Controls values. Switching
+directories reloads the preview; unsaved Element Builder drafts are not shown.
 Each declaration displays Property, Value, and `!important` on separate rows.
 Property and Value use the full available width; the remove action sits beside
 `!important`.

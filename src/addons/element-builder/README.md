@@ -103,6 +103,15 @@ Array of `{ value, label }` entries populating the **Tag (fallback)** `<select>`
 
 ## Node Schema
 
+The tree's **Up** and **Down** buttons traverse siblings and nested subtrees.
+**Down** moves the element into the neighboring sibling as its first child,
+and **Up** moves it into it as its last child, including tags that have no
+children yet. Void tags such as `img` cannot contain children, so movement
+passes them as siblings. Moving the first child up places it immediately
+before its parent; moving the last child down places it immediately after its
+parent. Repeated clicks traverse deeper nesting while retaining the element's
+entire subtree. At the outermost tree boundaries, the buttons are disabled.
+
 - `tag` — Fallback HTML tag string selected from `tags`.
 - `tagBind` — Attribute key for dynamic heading or wrapper tags, read from Controls and stored in `elements.json` without emitting a `data-tag-bind` attribute. **Bound tag value** is read-only in Element Builder; change it in Controls.
 - `visibility` — Optional `{ "attr": "showButton", "when": true }` condition controlling whether the element and its children render. Use `notWhen` for inequality; comparisons use the same typed values as conditional classes.
@@ -122,7 +131,7 @@ Array of `{ value, label }` entries populating the **Tag (fallback)** `<select>`
 - Live element previews use current canvas arguments, including changes from Controls in Split View.
 - `children` — Nested child element nodes.
 
-When generating `<slug>.jsx` and rendering live preview, root-level and per-attribute `attrs.classnames` from `attributes.json` merge onto the root or bound element alongside `values.className`. Conditional rules are evaluated against their controlling attribute; all matching rules apply. See `schemas/README.md` for the format.
+When generating `<slug>.jsx` and rendering live preview, root-level `attrs.classnames` and `values.className` apply to the root element. Per-attribute classes apply only to an element bound to that attribute through `metadataBind` or `bind`; they are not automatically added to the root. Local element classes remain on their respective elements. Conditional rules are evaluated against their controlling attribute; all matching rules apply. See `schemas/README.md` for the format.
 
 The output preview follows the current story's Controls values, including when both panels are open in Split View.
 Unsaved element changes, including interpolated extra HTML attributes, also update the Storybook canvas while **Live preview** is enabled; disabling it or discarding changes restores the saved story.

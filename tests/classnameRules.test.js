@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { collectClassnameExpressions, evaluateClassnames, matchesCondition, validateClassnames } from '@caweb/storybook/utils/classnameRules.js';
-import { renderElementsToJsx, renderNodeToHtml, validateNode } from '@caweb/storybook/utils/elementsApi.js';
-import { getClassRuleOperator, setClassRuleOperator, interpolateWithArgs, interpolatedTextExpression, previewableElements, previewHtml, previewJsx, resolveLiveHtmlAttrs } from '@caweb/storybook/addons/element-builder/treeModel.js';
+import { collectClassnameExpressions, evaluateClassnames, matchesCondition, validateClassnames } from '../src/utils/classnameRules.js';
+import { renderElementsToJsx, renderNodeToHtml, validateNode } from '../src/utils/elementsApi.js';
+import { getClassRuleOperator, setClassRuleOperator, interpolateWithArgs, interpolatedTextExpression, previewableElements, previewHtml, previewJsx, resolveLiveHtmlAttrs } from '../src/addons/element-builder/treeModel.js';
+import { reactStyleObject } from '../src/utils/interpolation.js';
 import { LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
 import { getMetadataBindingKey, resolveTagName, sanitizeNodesForSave, validateBindings } from '@caweb/storybook/addons/element-builder/enforcement.js';
 
@@ -30,8 +31,8 @@ async function loadLiveRenderer() {
   const { code } = await transformAsync(source, {
     babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
   });
-  return Function('React', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey',
-    `${code}; return renderLiveNode;`)(React, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey);
+  return Function('React', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey', 'reactStyleObject',
+    `${code}; return renderLiveNode;`)(React, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, reactStyleObject);
 }
 
 test('Element Builder enforces compatible content, tag, and known binding keys', () => {
@@ -474,11 +475,21 @@ test('live preview requests the draft on iframe mount and renders its visibility
   });
   const decorator = Function(
     'React', 'addons', 'useEffect', 'useState', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey',
-    'LIVE_PREVIEW_EVENT', 'LIVE_PREVIEW_CLEAR_EVENT', 'LIVE_PREVIEW_READY_EVENT',
+    'LIVE_PREVIEW_EVENT', 'LIVE_PREVIEW_CLEAR_EVENT', 'LIVE_PREVIEW_READY_EVENT', 'reactStyleObject',
     `${result.code}\nreturn elementBuilderPreviewDecorator;`
-  )(React, { getChannel: () => channel }, useEffect, useState, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT);
+  )(React, { getChannel: () => channel }, useEffect, useState, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT, reactStyleObject);
   const context = { id: 'example', args: {} };
-  const render = () => renderToStaticMarkup(decorator(() => null, context));
+  /** Simulate a decorated story honoring Storybook's component context override. */
+  const Story = ({ component: Component = () => null }) => React.createElement(React.Fragment, null,
+    React.createElement('header', null, 'Page header'),
+    React.createElement(Component, context.args),
+    React.createElement('footer', null, 'Page footer'));
+  const render = () => {
+    const html = renderToStaticMarkup(decorator(Story, context));
+    assert.ok(html.startsWith('<header>Page header</header>'));
+    assert.ok(html.endsWith('<footer>Page footer</footer>'));
+    return html.replace('<header>Page header</header>', '').replace('<footer>Page footer</footer>', '');
+  };
   render();
   assert.equal(render(), '<div class="name-Ada">Hello Ada</div>');
   context.args = { show: true, name: 'Changed in Controls' };
@@ -523,6 +534,69 @@ test('live HTML attributes match JSX binding and boolean semantics', () => {
   assert.equal(resolveLiveHtmlAttrs(attrs, { disabled: true }).disabled, true);
 });
 
+test('Element Builder applies attrs.style to the corresponding element in previews and generated JSX', async () => {
+  const { transformAsync } = await import('@babel/core');
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const node = {
+    tag: 'div',
+    attrs: { style: { color: 'rebeccapurple', opacity: 0.5, 'margin-top': '4px' } },
+    children: [],
+  };
+  assert.match(previewHtml([node]), /style="color: rebeccapurple; opacity: 0.5; margin-top: 4px"/);
+  assert.match(renderNodeToHtml(node), /style="color: rebeccapurple; opacity: 0.5; margin-top: 4px"/);
+
+  const renderLiveNode = await loadLiveRenderer();
+  const expected = '<div style="color:rebeccapurple;opacity:0.5;margin-top:4px"></div>';
+  assert.equal(renderToStaticMarkup(renderLiveNode(node)), expected);
+  const generated = renderElementsToJsx('example', [node]);
+  assert.match(generated, /style=\{\{"color": "rebeccapurple", "opacity": 0\.5, "marginTop": "4px"\}\}/);
+  const source = generated.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+  const { code } = await transformAsync(source, {
+    babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  });
+  const Component = Function('React', 'defaultAttributes', `${code}\nreturn Example;`)(React, {});
+  assert.equal(renderToStaticMarkup(React.createElement(Component)), expected.replace('<div ', '<div class="" '));
+});
+
+test('Element Builder resolves style placeholders from Controls without changing templates', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const node = { tag: 'div', attrs: { style: {
+    'background-color': '{{contentBgColor}}', opacity: '{{opacity}}',
+    marginTop: 'calc({{spacing}} * 1px)', color: '{{missing}}',
+  } }, children: [] };
+  const original = JSON.stringify(node);
+  const renderLive = await loadLiveRenderer();
+  const components = [];
+  for (const jsx of [previewJsx('example', [node]), renderElementsToJsx('example', [node])]) {
+    const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+    const { code } = await transformAsync(source, {
+      babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+    });
+    components.push(Function('React', 'defaultAttributes', `${code}\nreturn Example;`)(React, {}));
+  }
+  for (const contentBgColor of ['blue', '#bb1d1d']) {
+    const values = { contentBgColor, opacity: 0, spacing: 4 };
+    const live = renderLive(node, {}, values);
+    assert.deepEqual(live.props.style, {
+      backgroundColor: contentBgColor, opacity: 0, marginTop: 'calc(4 * 1px)', color: '',
+    });
+    const html = previewHtml([node], values);
+    assert.ok(html.includes(`background-color: ${contentBgColor}`));
+    assert.doesNotMatch(html, /\{\{/);
+    for (const Component of components) {
+      const rendered = renderToStaticMarkup(React.createElement(Component, values));
+      assert.ok(rendered.includes(`background-color:${contentBgColor}`));
+      assert.ok(rendered.includes('opacity:0'));
+      assert.doesNotMatch(rendered, /\{\{/);
+    }
+  }
+  assert.equal(JSON.stringify(node), original);
+  assert.match(renderNodeToHtml(node), /\{\{contentBgColor\}\}/);
+});
+
 test('element class rules use their selected attribute in previews and generated JSX', () => {
   const rules = [
     'card',
@@ -556,10 +630,10 @@ test('static element classes interpolate Controls without changing conditional o
     ] },
     children: [],
   };
-  const definitions = { attrs: { classnames: ['root-{{layout}}'] } };
+  const definitions = { attrs: { classnames: ['root-{{layout}}'], id: 'root-{{layout}}' } };
   const values = { layout: 'wide', count: 0, enabled: false, missing: null };
-  const expected = 'root-{{layout}} card style-wide-0-false literal-`-${expression}-\\-wide condition-wide-{{enabled}}';
-  assert.equal(previewHtml([node], values, 0, definitions), `<div class="${expected}"></div>`);
+  const expected = 'root-wide card style-wide-0-false literal-`-${expression}-\\-wide condition-wide-{{enabled}}';
+  assert.equal(previewHtml([node], values, 0, definitions), `<div class="${expected}" id="root-wide"></div>`);
   assert.match(renderNodeToHtml(node), /style-\{\{layout\}\}-\{\{count\}\}/);
   const escapedNode = { tag: 'div', attrs: { classnames: ['value-{{value}}', '{{absent}}'] }, children: [] };
   assert.equal(previewHtml([escapedNode], { value: '"&<>' }), '<div class="value-&quot;&amp;&lt;&gt;"></div>');
@@ -576,8 +650,13 @@ test('static element classes interpolate Controls without changing conditional o
       presets: [['@babel/preset-react', { runtime: 'classic' }]],
     });
     const Component = Function('React', 'defaultAttributes', `${result.code}\nreturn Example;`)(React, {});
-    assert.equal(renderToStaticMarkup(React.createElement(Component, values)), `<div class="${expected}"></div>`);
+    assert.equal(renderToStaticMarkup(React.createElement(Component, values)), `<div class="${expected}" id="root-wide"></div>`);
   }
+  const renderLiveNode = await loadLiveRenderer();
+  assert.equal(
+    renderToStaticMarkup(renderLiveNode(node, definitions, values, 'root', true)),
+    `<div class="${expected}" id="root-wide"></div>`
+  );
 });
 
 test('element class rules can bind different attributes and preserve legacy bindings', () => {
@@ -636,16 +715,49 @@ test('builder preserves mixed class rules when editing root and attribute defini
   });
 });
 
-test('element builder HTML and JSX previews retain conditional root and layout classes', () => {
+test('element builder applies conditional root classes without unbound attribute classes', () => {
   const nodes = [{ tag: 'div', attrs: { classnames: [] }, children: [] }];
   const html = previewHtml(nodes, { layout: 'custom' }, 0, attributes);
-  assert.match(html, /class="card custom-root card-default extra-custom"/);
+  assert.match(html, /class="card custom-root"/);
   const preview = previewJsx('example', nodes, attributes);
   const generated = renderElementsToJsx('example', nodes, attributes);
   for (const jsx of [preview, generated]) {
     assert.match(jsx, /values\["layout"\] === "custom"/);
-    assert.match(jsx, /"card-default"/);
-    assert.match(jsx, /"extra-\{\{value\}\}"/);
+    assert.doesNotMatch(jsx, /"card-default"|extra-\{\{value\}\}/);
+  }
+});
+
+test('root and bound child classes stay on their respective elements across outputs', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const definitions = {
+    attrs: { classnames: ['card', 'card-{{layout}}', { attr: 'layout', when: 'wide', class: 'wide-root' }] },
+    image: { attrs: { classnames: ['card-image-top'] } },
+    title: { attrs: { classnames: ['card-title'] } },
+    unused: { attrs: { classnames: [{ when: true, class: 'unused-class' }] } },
+  };
+  const node = {
+    tag: 'div', attrs: { classnames: ['local-root'] }, children: [
+      { tag: 'img', metadataBind: 'image', attrs: { classnames: [] }, children: [] },
+      { tag: 'h4', bind: 'title', attrs: { classnames: [] }, children: [] },
+    ],
+  };
+  const values = { layout: 'wide', title: 'Heading', unused: true, className: 'extra-root' };
+  const expected = '<div class="card card-wide wide-root local-root extra-root"><img class="card-image-top"/><h4 class="card-title">Heading</h4></div>';
+  assert.equal(
+    previewHtml([node], values, 0, definitions).replace('<img class="card-image-top">', '<img class="card-image-top"/>').replace(/\n\s*/g, ''),
+    expected
+  );
+  const renderLiveNode = await loadLiveRenderer();
+  assert.equal(renderToStaticMarkup(renderLiveNode(node, definitions, values, 'root', true)), expected);
+  for (const jsx of [previewJsx('example', [node], definitions, values), renderElementsToJsx('example', [node], definitions)]) {
+    const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+    const { code } = await transformAsync(source, {
+      babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+    });
+    const Component = Function('React', 'defaultAttributes', `${code}\nreturn Example;`)(React, {});
+    assert.equal(renderToStaticMarkup(React.createElement(Component, values)), expected);
   }
 });
 

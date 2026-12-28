@@ -6,7 +6,7 @@ import {
   collectClassnameExpressions,
   conditionExpression,
 } from './classnameRules.js';
-import { interpolatedTextExpression } from './interpolation.js';
+import { interpolatedTextExpression, styleObjectExpression } from './interpolation.js';
 import { boundTagExpression, getMetadataBindingKey, validateHtmlAttrName, validateNode } from '../addons/element-builder/enforcement.js';
 
 export { validateNode };
@@ -303,19 +303,11 @@ function renderNodeToJsx(
 
   const classExprs = [
     ...collectClassnameExpressions(rootAttrs?.classnames, null),
-    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null, { interpolateStatic: true }),
+    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null),
     ...collectClassnameExpressions(boundDef?.attrs?.classnames, metadataKey || null),
   ];
 
   if (isRoot) {
-    for (const [attrKey, def] of Object.entries(attributes)) {
-      if (attrKey === 'attrs' || attrKey === bindKey || attrKey === metadataKey) continue;
-      if (def?.attrs?.classnames) {
-        classExprs.push(
-          ...collectClassnameExpressions(def.attrs.classnames, attrKey)
-        );
-      }
-    }
     classExprs.push('values.className');
   }
 
@@ -326,7 +318,8 @@ function renderNodeToJsx(
 
   const resolvedId = boundDef?.attrs?.id || attrs.id || rootAttrs?.id || '';
   if (resolvedId) {
-    jsxProps.push(`id={${JSON.stringify(resolvedId)}}`);
+    const idExpression = typeof resolvedId === 'string' ? interpolatedTextExpression(resolvedId) : null;
+    jsxProps.push(`id={${idExpression ?? JSON.stringify(resolvedId)}}`);
   }
 
   const mergedStyle = {
@@ -335,7 +328,7 @@ function renderNodeToJsx(
     ...(attrs.style || {}),
   };
   if (Object.keys(mergedStyle).length > 0) {
-    jsxProps.push(`style={${JSON.stringify(mergedStyle)}}`);
+    jsxProps.push(`style={${styleObjectExpression(mergedStyle)}}`);
   }
 
   if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
@@ -470,7 +463,7 @@ export function registerElementsMiddleware(app, options = {}) {
         ? fs.readFileSync(jsxPath, 'utf8')
         : renderElementsToJsx(slug, elements, attributes);
 
-      sendJson(res, 200, { elements, html, jsx, attributeKeys });
+      sendJson(res, 200, { elements, html, jsx, attributeKeys, attributes: attributes || {} });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
     }

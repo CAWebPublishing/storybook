@@ -88,9 +88,15 @@ New attributes start with an empty key and a placeholder.
 Unsaved edits preview in the current story's Controls, and changes to a default
 value update the canvas. Category changes regroup Controls immediately,
 including clearing a category to remove its group. Priority edits reorder
-Controls without saving. The Controls panel subscribes to draft-preview events
-so these updates also render in Split View. Invalid intermediate input leaves the last valid
+Controls without saving. Categories retain their minimum configured priority even when conditional
+controls are hidden; visible controls remain priority-ordered within each category.
+The Controls panel subscribes to draft-preview events so these updates also
+render in Split View. Invalid intermediate input leaves the last valid
 preview visible. Clear the form or switch attributes to discard the preview.
+The **Generated Output Preview** keeps interpolation templates intact in its JSON
+file tabs. **Resolved attrs** shows root or selected-attribute HTML metadata with
+static class names, conditional class rules, and IDs resolved using current
+Controls values. It updates as Controls change without altering saved templates.
 The Controls **Update story** action saves cleared colors as empty strings so
 previously saved colors do not reappear after a reload.
 Deleting an attribute also removes its static `args` and `argTypes` overrides
