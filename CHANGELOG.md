@@ -5,10 +5,27 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Support conditional `attrs.style` rules with `attr`, `when` / `notWhen`, and literal or bound `value` across builder previews and generated JSX; validate rules and preserve controlling references when attributes are renamed.
+- Generate brief inline SCSS comments above added or edited rules alongside scss-docs markers, preserving existing explanatory comments.
+- Validate SCSS Builder selector syntax inline before adding or applying a rule.
+- Add an Icon Picker control option to Attribute Builder and a visual inline Controls renderer using a shared local `selection.json` file configured with top-level `iconSelection` and embedded in Storybook.
+- Add a reusable visual Icon Picker component with a supplied catalog, search, selection, and clearing; save the selected icon name.
+- Allow vertical resizing of the SCSS Builder Generated Output Preview.
 - Show saved Element Builder HTML and JSX output below SCSS Builder when the element addon is enabled.
 - Resolve `attrs.style` placeholders from Controls in Element Builder previews and generated JSX, preserving saved JSON templates.
 
 ### Fixed
+- Match the native Storybook Controls footer using its Bar, default buttons, responsive labels, and create-story Modal instead of an inline name field.
+- Omit empty resolved inline style values and empty `style` attributes from Element Builder previews and generated output, while preserving numeric zero.
+- Anchor icon-aware Controls story actions at the bottom of the panel, with independently scrolling controls and Storybook's unsaved-change visibility and entrance animation.
+- Restore native Storybook button and input styling for icon-aware Controls reset, update-story, and create-story actions.
+- Insert new SCSS Builder declarations before nested rules and block at-rules, preserving existing declaration order and nested-rule comments.
+- Show Controls column headings once per category instead of repeating them for each ordinary field in icon-aware Controls.
+- Prevent Element Builder Up/Down/Delete buttons from stretching with taller adjacent panes.
+- Include static and bound inner text in Element Builder Up/Down movement, preserving its order in saved HTML, generated JSX, and live previews.
+- Restore themed, collapsible category and subcategory headers in icon-aware Controls.
+- Register visual Icon Picker Controls during addon initialization, after the native Controls panel is available.
+- Keep the SCSS Builder selectors and declarations section at its own height when resizing the output preview.
 - Preserve page decorators during Element Builder live preview and report invalid style JSON instead of silently ignoring it.
 - Apply kebab-case inline styles through React-compatible property names without changing saved style keys.
 - Apply Element Builder `attrs.style` directly to its element in previews and generated JSX.
@@ -22,6 +39,8 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Preserve external import whitespace required by Storybook's Vite globals plugin.
 
 ### Changed
+- Pretty-print valid `attrs.style` JSON with two-space indentation on blur in Attribute Builder and Element Builder, preserving invalid input for correction.
+- Use a white background for the SCSS Builder's editable Generated Output Preview.
 - Upgrade parse5 to v8 and webpack-cli to v8; retain React 18 and Sass 1 for compatibility.
 - Update the PostCSS and Webpack dependency minimums to the latest releases.
 - Update Storybook, React/Vite, and docs to 11.1.0 and require Storybook 11.1.x peers.
