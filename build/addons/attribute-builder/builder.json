@@ -177,6 +177,10 @@
       "label": "attrs.id",
       "placeholder": "example-id"
     },
+    "attrsD4": {
+      "label": "attrs.d4 (Divi 4 shortcode)",
+      "placeholder": "et_pb_ca_example"
+    },
     "attrsStyleText": {
       "label": "attrs.style (JSON object)",
       "placeholder": "{\"display\": \"block\"}"
