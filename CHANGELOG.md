@@ -5,16 +5,19 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Add an optional root `attrs.d4` string field for Divi 4 shortcode metadata.
+- Add root `attrs.active` and an Attribute Builder toolbar toggle to group inactive component stories under Deprecated.
 - Support conditional `attrs.style` rules with `attr`, `when` / `notWhen`, and literal or bound `value` across builder previews and generated JSX; validate rules and preserve controlling references when attributes are renamed.
 - Generate brief inline SCSS comments above added or edited rules alongside scss-docs markers, preserving existing explanatory comments.
 - Validate SCSS Builder selector syntax inline before adding or applying a rule.
-- Add an Icon Picker control option to Attribute Builder and a visual inline Controls renderer using a shared local `selection.json` file configured with top-level `iconSelection` and embedded in Storybook.
+- Add an Icon Picker control option to Attribute Builder and a visual inline Controls renderer using a shared local `selection.json` file configured with `caweb.iconSelection` and embedded in Storybook.
 - Add a reusable visual Icon Picker component with a supplied catalog, search, selection, and clearing; save the selected icon name.
 - Allow vertical resizing of the SCSS Builder Generated Output Preview.
 - Show saved Element Builder HTML and JSX output below SCSS Builder when the element addon is enabled.
 - Resolve `attrs.style` placeholders from Controls in Element Builder previews and generated JSX, preserving saved JSON templates.
 
 ### Fixed
+- Resolve PascalCase story names to kebab-case component directories in builders.
 - Match the native Storybook Controls footer using its Bar, default buttons, responsive labels, and create-story Modal instead of an inline name field.
 - Omit empty resolved inline style values and empty `style` attributes from Element Builder previews and generated output, while preserving numeric zero.
 - Anchor icon-aware Controls story actions at the bottom of the panel, with independently scrolling controls and Storybook's unsaved-change visibility and entrance animation.
@@ -39,6 +42,10 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Preserve external import whitespace required by Storybook's Vite globals plugin.
 
 ### Changed
+- Prefer `caweb.iconSelection` for the Icon Picker; warn when using the legacy top-level option.
+- Suggest the target component's generated Divi 4 shortcode in the root attrs editor.
+- Sort deprecated component stories after active entries in the Storybook sidebar.
+- Follow the current story to its new URL after an Attribute Builder root active-state title change.
 - Pretty-print valid `attrs.style` JSON with two-space indentation on blur in Attribute Builder and Element Builder, preserving invalid input for correction.
 - Use a white background for the SCSS Builder's editable Generated Output Preview.
 - Upgrade parse5 to v8 and webpack-cli to v8; retain React 18 and Sass 1 for compatibility.
