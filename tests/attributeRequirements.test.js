@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { validateAttributeRequirements } from '@caweb/storybook/utils/attributeRequirements.js';
-import { buildSchema, validateAttributesFile } from '@caweb/storybook/schema';
+import { buildSchema, validateAttributesFile } from '../src/schema/attributes.js';
 
 test('attribute requirements reject empty keys, labels, and descriptions', () => {
   const valid = { label: 'Title', description: 'The card title.' };
@@ -50,6 +50,59 @@ test('schema generation validation reports missing fields and allows root attrs'
   assert.ok(errors.some((error) => error.includes('description')));
   fs.writeFileSync(file, JSON.stringify({ attrs: { id: 'card' }, title: { label: 'Title', description: 'Title text' } }));
   assert.deepEqual(validateAttributesFile(file), []);
+});
+
+test('conditional style metadata validates before saving and preserves references on rename and deletion', async (t) => {
+  const { registerAttributesMiddleware } = await import('../src/utils/attributesApi.js');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-style-rules-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'src/components/card');
+  const file = path.join(dir, 'attributes.json');
+  fs.mkdirSync(dir, { recursive: true });
+  const mode = { label: 'Mode', description: 'Card mode', type: 'string' };
+  const rule = { attr: 'mode', when: 'danger', value: '{{accent}}' };
+  fs.writeFileSync(file, JSON.stringify({
+    mode, theme: { label: 'Theme', description: 'Card theme', attrs: { style: { color: rule } } },
+  }));
+  const routes = {};
+  registerAttributesMiddleware(Object.fromEntries(['get', 'post', 'put', 'delete'].map((method) =>
+    [method, (url, handler) => { routes[`${method} ${url}`] = handler; }])), { rootDir: root });
+  /** Send a metadata request through the source middleware. */
+  const request = async (method, body) => {
+    let payload;
+    const response = { setHeader() {}, end(value) { payload = JSON.parse(value); } };
+    await routes[`${method} /__caweb/attributes`](Readable.from([JSON.stringify({ componentDir: dir, ...body })]), response);
+    return { status: response.statusCode, payload };
+  };
+  for (const invalid of [{ ...rule, attr: 'missing' }, { ...rule, when: {} }, { attr: 'mode', when: 'danger' }]) {
+    const before = fs.readFileSync(file, 'utf8');
+    for (const body of [
+      { rootAttrs: { style: { color: invalid } } },
+      { key: 'newTheme', definition: { label: 'Theme', description: 'New theme', attrs: { style: { color: invalid } } } },
+    ]) {
+      const result = await request('post', body);
+      assert.equal(result.status, 400);
+      assert.match(result.payload.error, /attrs.style/);
+      assert.equal(fs.readFileSync(file, 'utf8'), before);
+    }
+  }
+  assert.equal((await request('post', { rootAttrs: { style: { color: rule, display: 'flex' } } })).status, 200);
+  assert.deepEqual(validateAttributesFile(file), []);
+  const renamed = await request('post', { previousKey: 'mode', key: 'variant', definition: mode });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.payload.attributes.attrs.style.color.attr, 'variant');
+  assert.equal(renamed.payload.attributes.theme.attrs.style.color.attr, 'variant');
+  assert.equal(renamed.payload.attributes.attrs.style.color.value, '{{accent}}');
+  assert.deepEqual(validateAttributesFile(file), []);
+  const before = fs.readFileSync(file, 'utf8');
+  assert.equal((await request('delete', { key: 'variant' })).status, 400);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.equal((await request('post', { rootAttrs: { style: { display: 'flex' } } })).status, 200);
+  assert.equal((await request('delete', { key: 'variant' })).status, 400);
+  assert.equal((await request('delete', { key: 'theme' })).status, 200);
+  assert.equal((await request('delete', { key: 'variant' })).status, 200);
+  fs.writeFileSync(file, JSON.stringify({ attrs: { style: { color: rule } } }));
+  assert.match(validateAttributesFile(file)[0], /Unknown controlling attribute/);
 });
 
 test('attribute builder marks all three inputs as required', async () => {
@@ -99,7 +152,7 @@ test('middleware rejects invalid definitions and leaves root attrs editable', as
   fs.writeFileSync(path.join(dir, 'attributes.json'), '{}');
   try {
     process.chdir(root);
-    const { registerAttributesMiddleware } = await import(`@caweb/storybook/utils/attributesApi.js?test=${Date.now()}`);
+    const { registerAttributesMiddleware } = await import(`../src/utils/attributesApi.js?test=${Date.now()}`);
     const routes = {};
     const router = Object.fromEntries(['get', 'post', 'put', 'delete'].map((method) =>
       [method, (url, handler) => { routes[`${method} ${url}`] = handler; }]));

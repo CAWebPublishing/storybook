@@ -9,6 +9,16 @@ Because `builder.json` is imported into Storybook's manager bundle, restart Stor
 
 ## Top-Level Structure
 
+Up/Down moves elements one position at a time, including before and after a
+parent's static or bound inner text. Crossing inner text keeps the element inside
+its parent; another click at the boundary promotes it out. The optional
+`textPosition` property stores how many children precede inner text (default `0`)
+and is respected by saved HTML, generated JSX, and live previews.
+Text markers in the Element Tree show these positions without adding HTML
+elements or changing the parent's text binding.
+Tree rows and Up/Down/Delete buttons retain their natural height when adjacent
+editor panes are taller.
+
 ```json
 {
   "panel": {},
@@ -115,7 +125,7 @@ entire subtree. At the outermost tree boundaries, the buttons are disabled.
 - `tag` — Fallback HTML tag string selected from `tags`.
 - `tagBind` — Attribute key for dynamic heading or wrapper tags, read from Controls and stored in `elements.json` without emitting a `data-tag-bind` attribute. **Bound tag value** is read-only in Element Builder; change it in Controls.
 - `visibility` — Optional `{ "attr": "showButton", "when": true }` condition controlling whether the element and its children render. Use `notWhen` for inequality; comparisons use the same typed values as conditional classes.
-- `attrs` — Element-level `classnames` can contain static strings and conditional rule objects; `id` is a string and `style` is a plain object converted to kebab-case inline CSS in `.html`.
+- `attrs` — Element-level `classnames` can contain static strings and conditional rule objects; `id` is a string and `style` is a property map containing plain values, bindings, or conditional rules.
 - `classBind` — Default attribute key for element-level conditional classnames without their own `attr`. When unset, those rules use the content binding.
 - `htmlAttrs` — Extra non-reserved attributes supporting `{{attrKey}}` interpolation.
 - `bind` — Attribute key for dynamic inner content, synced two-way with Controls via `useArgs()` and stored in `elements.json` without emitting a `data-bind` attribute.
@@ -139,6 +149,50 @@ Unsaved element changes, including interpolated extra HTML attributes, also upda
 other edits. It can restore a deletion after saving; save again to persist the
 restoration. If its parent no longer exists, restore the parent first. Deletion
 history is available only until the Storybook manager is refreshed.
+
+## Conditional inline styles
+
+Valid JSON is pretty-printed with two-space indentation when the field loses
+focus. Invalid input is preserved with its validation error, without changing
+the last valid styles.
+
+Enter style rules in **attrs.style (JSON object)**:
+
+```json
+{
+  "color": {
+    "attr": "variant",
+    "when": "danger",
+    "value": "{{dangerColor}}"
+  },
+  "opacity": {
+    "attr": "enabled",
+    "notWhen": false,
+    "value": 1
+  },
+  "display": "flex"
+}
+```
+
+Rules require an existing controlling `attr`, `when` and/or `notWhen`, and a
+string or numeric `value`. Comparisons are strict and typed, like class rules;
+missing or null controlling values never match. Values support ordinary
+`{{attributeName}}` bindings, preserving numbers for exact placeholders.
+Unmatched rules omit their property in HTML previews, live React previews, and
+generated JSX. Saved JSON retains rule objects; static `.html` omits conditional
+properties because it has no runtime Controls values, while retaining plain
+values and their placeholders.
+
+Element Builder omits properties whose resolved values are empty, whitespace-only,
+null, or undefined. This includes matching rules with empty value bindings and
+empty custom properties. Numeric zero is retained. When no properties remain,
+no inline `style` attribute is rendered. Saved JSON templates are unchanged.
+Clearing a previously styled element also removes the empty attribute left by
+React, without remounting the element or losing child input state.
+
+Root, inherited, and local styles merge before evaluation, with local properties
+taking precedence. An unmatched local rule does not restore an overridden
+inherited property. Malformed rules or unknown controlling attributes block saves.
 
 ## Enforcement and binding expectations
 

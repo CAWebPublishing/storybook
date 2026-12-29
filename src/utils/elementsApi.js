@@ -6,8 +6,9 @@ import {
   collectClassnameExpressions,
   conditionExpression,
 } from './classnameRules.js';
-import { interpolatedTextExpression, styleObjectExpression } from './interpolation.js';
+import { EMPTY_STYLE_REF_EXPRESSION, interpolatedTextExpression, resolveStyleObject, styleObjectExpression } from './interpolation.js';
 import { boundTagExpression, getMetadataBindingKey, validateHtmlAttrName, validateNode } from '../addons/element-builder/enforcement.js';
+import { withInnerText } from './elementContent.js';
 
 export { validateNode };
 
@@ -231,7 +232,7 @@ export function renderNodeToHtml(node, depth = 0, attributes = {}) {
   }
   const mergedStyle = { ...(inheritedAttrs.style || {}), ...(attrs.style || {}) };
   if (Object.keys(mergedStyle).length > 0) {
-    const inlineStyle = formatStyleObject(mergedStyle);
+    const inlineStyle = formatStyleObject(resolveStyleObject(mergedStyle));
     if (inlineStyle) {
       attrParts.push(`style="${escapeAttr(inlineStyle)}"`);
     }
@@ -256,12 +257,8 @@ export function renderNodeToHtml(node, depth = 0, attributes = {}) {
   }
 
   const lines = [`${indent}${openTag}`];
-  if (text.trim()) {
-    lines.push(`${indent}  ${escapeHtml(text)}`);
-  }
-  for (const child of children) {
-    lines.push(renderNodeToHtml(child, depth + 1, attributes));
-  }
+  lines.push(...withInnerText(node, children.map((child) => renderNodeToHtml(child, depth + 1, attributes)),
+    text.trim() ? `${indent}  ${escapeHtml(text)}` : undefined));
   lines.push(`${indent}</${tag}>`);
   return lines.join('\n');
 }
@@ -328,7 +325,8 @@ function renderNodeToJsx(
     ...(attrs.style || {}),
   };
   if (Object.keys(mergedStyle).length > 0) {
-    jsxProps.push(`style={${styleObjectExpression(mergedStyle)}}`);
+    const style = styleObjectExpression(mergedStyle);
+    if (style !== '{}') jsxProps.push(`style={${style}}`, `ref={${EMPTY_STYLE_REF_EXPRESSION}}`);
   }
 
   if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
@@ -359,16 +357,14 @@ function renderNodeToJsx(
   }
 
   const lines = [`${indent}${openTag}`];
+  let content;
   if (bindKey) {
-    lines.push(
-      `${indent}  ${text ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}` : `{values.${bindKey} ?? ''}`}`
-    );
+    content = `${indent}  ${text ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}` : `{values.${bindKey} ?? ''}`}`;
   } else if (text.trim()) {
-    lines.push(`${indent}  ${textExpression ? `{${textExpression}}` : escapeHtml(text)}`);
+    content = `${indent}  ${textExpression ? `{${textExpression}}` : escapeHtml(text)}`;
   }
-  for (const child of children) {
-    lines.push(renderNodeToJsx(child, attributes, depth + 1, false, tagBindings));
-  }
+  lines.push(...withInnerText(node, children.map((child) =>
+    renderNodeToJsx(child, attributes, depth + 1, false, tagBindings)), content));
   lines.push(`${indent}</${jsxTag}>`);
   return lines.join('\n');
 }

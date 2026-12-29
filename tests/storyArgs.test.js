@@ -294,7 +294,9 @@ test('attribute reordering synchronizes matching builder instances and defaults'
 test('attribute choices follow stored position independently of priority', async () => {
   const source = fs.readFileSync(new URL('../src/addons/attribute-builder/formModel.js', import.meta.url), 'utf8');
   const config = fs.readFileSync(new URL('../src/addons/attribute-builder/builder.json', import.meta.url), 'utf8');
-  const model = await import(`data:text/javascript,${encodeURIComponent(source.replace("import builderConfig from './builder.json';", `const builderConfig = ${config};`))}`);
+  const moduleSource = source.replace("import builderConfig from './builder.json';", `const builderConfig = ${config};`)
+    .replace("'../../utils/interpolation.js'", JSON.stringify(new URL('../src/utils/interpolation.js', import.meta.url).href));
+  const model = await import(`data:text/javascript,${encodeURIComponent(moduleSource)}`);
   const attributes = {
     1: { priority: 2 },
     2: { priority: 1 },

@@ -3,6 +3,7 @@ import {
   validateElementClassnames,
   validateVisibilityRule,
 } from '../../utils/classnameRules.js';
+import { validateStyle } from '../../utils/interpolation.js';
 
 export { validateClassnames, validateElementClassnames, validateVisibilityRule };
 
@@ -134,9 +135,9 @@ export function validateNode(node, nodePath = 'root', attributes, args) {
     if (node.attrs.id !== undefined && typeof node.attrs.id !== 'string') {
       return `${nodePath}.attrs.id must be a string.`;
     }
-    if (node.attrs.style !== undefined &&
-        (!node.attrs.style || typeof node.attrs.style !== 'object' || Array.isArray(node.attrs.style))) {
-      return `${nodePath}.attrs.style must be an object.`;
+    if (node.attrs.style !== undefined) {
+      const error = validateStyle(node.attrs.style, keys);
+      if (error) return `${nodePath}.${error}`;
     }
   }
   const bindingError = validateBindings(node, attributes, args);
@@ -160,6 +161,11 @@ export function validateNode(node, nodePath = 'root', attributes, args) {
       const error = validateNode(child, `${nodePath}.children[${index}]`, attributes, args);
       if (error) return error;
     }
+  }
+  if (node.textPosition !== undefined &&
+      (!Number.isInteger(node.textPosition) || node.textPosition < 0 ||
+       node.textPosition > (node.children?.length ?? 0))) {
+    return `${nodePath}.textPosition must be an integer between 0 and the number of children.`;
   }
   return null;
 }
@@ -199,6 +205,10 @@ export function previewableElements(nodes, attributes, args) {
       ...(!validateVisibilityRule(visibility, keys) && visibility !== undefined ? { visibility } : {}),
       attrs: {
         ...node.attrs,
+        ...(node.attrs?.style !== undefined ? {
+          style: Object.fromEntries(Object.entries(node.attrs.style || {}).filter(([property, value]) =>
+            !validateStyle({ [property]: value }, keys))),
+        } : {}),
         classnames: Array.isArray(classnames)
           ? classnames.filter((rule) => !validateElementClassnames([rule], node.classBind, node.bind, keys))
           : classnames,

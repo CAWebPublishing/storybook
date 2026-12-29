@@ -8,7 +8,8 @@ import test from 'node:test';
 import { collectClassnameExpressions, evaluateClassnames, matchesCondition, validateClassnames } from '../src/utils/classnameRules.js';
 import { renderElementsToJsx, renderNodeToHtml, validateNode } from '../src/utils/elementsApi.js';
 import { getClassRuleOperator, setClassRuleOperator, interpolateWithArgs, interpolatedTextExpression, previewableElements, previewHtml, previewJsx, resolveLiveHtmlAttrs } from '../src/addons/element-builder/treeModel.js';
-import { reactStyleObject } from '../src/utils/interpolation.js';
+import { reactStyleObject, styleObjectExpression, validateStyle } from '../src/utils/interpolation.js';
+import { withInnerText } from '../src/utils/elementContent.js';
 import { LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
 import { getMetadataBindingKey, resolveTagName, sanitizeNodesForSave, validateBindings } from '@caweb/storybook/addons/element-builder/enforcement.js';
 
@@ -31,9 +32,44 @@ async function loadLiveRenderer() {
   const { code } = await transformAsync(source, {
     babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
   });
-  return Function('React', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey', 'reactStyleObject',
-    `${code}; return renderLiveNode;`)(React, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, reactStyleObject);
+  return Function('React', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey', 'reactStyleObject', 'withInnerText',
+    `${code}; return renderLiveNode;`)(React, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, reactStyleObject, withInnerText);
 }
+
+test('inner-text position is consistent in saved HTML, live preview, and generated JSX', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const renderLive = await loadLiveRenderer();
+  for (const textPosition of [0, 1, 2]) {
+    for (const bind of ['', 'heading']) {
+      const node = { tag: 'div', text: 'Inner', bind, textPosition, children: [
+        { tag: 'span', text: 'First', children: [] },
+        { tag: 'b', text: 'Last', children: [] },
+      ] };
+      const values = { heading: 'Bound' };
+      const children = ['<span>First</span>', '<b>Last</b>'];
+      const expected = `<div>${[...children.slice(0, textPosition), bind ? 'Bound' : 'Inner',
+        ...children.slice(textPosition)].join('')}</div>`;
+      assert.equal(previewHtml([node], values).replace(/\n\s*/g, ''), expected);
+      assert.equal(renderToStaticMarkup(renderLive(node, {}, values)), expected);
+      const saved = `<div>${[...children.slice(0, textPosition), 'Inner',
+        ...children.slice(textPosition)].join('')}</div>`;
+      assert.equal(renderNodeToHtml(node).replace(/\n\s*/g, ''), saved);
+      for (const jsx of [previewJsx('example', [node]), renderElementsToJsx('example', [node])]) {
+        const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+        const { code } = await transformAsync(source, {
+          babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+        });
+        const Component = Function('React', 'defaultAttributes', `${code}\nreturn Example;`)(React, {});
+        assert.equal(renderToStaticMarkup(React.createElement(Component, values)).replace(' class=""', ''), expected);
+      }
+    }
+  }
+  for (const textPosition of [-1, 0.5, 3, '1']) {
+    assert.match(validateNode({ tag: 'div', textPosition, children: [{ tag: 'span' }, { tag: 'b' }] }), /textPosition/);
+  }
+});
 
 test('Element Builder enforces compatible content, tag, and known binding keys', () => {
   const definitions = {
@@ -212,6 +248,77 @@ test('validates root and attribute rules without accepting malformed rules', () 
   assert.match(validateClassnames([{ when: 'custom', class: 'card', template: 'x' }]), /either/);
   assert.match(validateClassnames([{ when: {}, class: 'card' }]), /string, number, or boolean/);
   assert.match(validateClassnames([{ when: 'custom', class: 'card', unknown: true }]), /unsupported/);
+});
+
+test('conditional styles share typed comparisons across live previews, HTML, and generated JSX', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const renderLive = await loadLiveRenderer();
+  const definitions = {
+    attrs: { style: { 'background-color': { attr: 'mode', when: 'danger', value: 'white' }, color: 'green' } },
+    theme: { attrs: { style: {
+      color: { attr: 'mode', notWhen: 'quiet', value: '{{accent}}' },
+      '--gap': { attr: 'count', when: 0, value: '{{count}}' },
+    } } },
+  };
+  const node = { tag: 'div', metadataBind: 'theme', children: [], attrs: { style: {
+    color: { attr: 'enabled', when: false, notWhen: true, value: '{{accent}}' },
+    display: 'flex',
+    opacity: { attr: 'enabled', when: false, value: '{{count}}' },
+  } } };
+  const original = structuredClone({ node, definitions });
+  const cases = [
+    [{ mode: 'danger', enabled: false, count: 0, accent: 'red' },
+      { backgroundColor: 'white', color: 'red', '--gap': 0, display: 'flex', opacity: 0 }],
+    [{ mode: 'quiet', enabled: true, count: 1, accent: 'red' }, { display: 'flex' }],
+    [{ mode: 'quiet', enabled: 'false', count: '0' }, { display: 'flex' }],
+    [{ enabled: null, count: null }, { display: 'flex' }],
+    [{}, { display: 'flex' }],
+  ];
+  const components = [];
+  for (const jsx of [previewJsx('example', [node], definitions), renderElementsToJsx('example', [node], definitions)]) {
+    const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+    const { code } = await transformAsync(source, {
+      babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+    });
+    components.push(Function('React', 'defaultAttributes', `${code}; return Example;`)(React, {}));
+  }
+  for (const [values, expected] of cases) {
+    const live = renderLive(node, definitions, values, 'root', true);
+    assert.deepEqual(live.props.style, expected);
+    const markup = renderToStaticMarkup(React.createElement('div', { style: expected }));
+    assert.equal(renderToStaticMarkup(live), markup);
+    assert.equal(previewHtml([node], values, 0, definitions).replaceAll(': ', ':').replaceAll('; ', ';'), markup);
+    for (const Component of components) {
+      assert.equal(renderToStaticMarkup(React.createElement(Component, values)).replace(' class=""', ''), markup);
+    }
+  }
+  assert.equal(renderNodeToHtml(node, 0, definitions), '<div style="display: flex"></div>');
+  assert.deepEqual({ node, definitions }, original);
+  const conditionalOnly = { opacity: { attr: 'count', when: 0, notWhen: 0, value: 1 } };
+  assert.deepEqual(reactStyleObject(conditionalOnly, { count: 0 }), {});
+  assert.deepEqual(Function('values', `return ${styleObjectExpression(conditionalOnly)};`)({ count: 0 }), {});
+});
+
+test('style validation rejects malformed rules and unknown controlling attributes', () => {
+  assert.equal(validateStyle({ color: 'blue', opacity: 0,
+    display: { attr: 'enabled', when: false, value: 'none' } }, ['enabled']), null);
+  for (const rule of [
+    {}, [], { attr: '', when: true, value: 'red' }, { attr: 'missing', when: true, value: 'red' },
+    { attr: 'enabled', value: 'red' }, { attr: 'enabled', when: {}, value: 'red' },
+    { attr: 'enabled', when: NaN, value: 'red' }, { attr: 'enabled', when: true },
+    { attr: 'enabled', when: true, value: {} }, { attr: 'enabled', when: true, value: Infinity },
+    { attr: 'enabled', when: true, value: 'red', extra: true },
+  ]) {
+    const style = { color: rule };
+    assert.match(validateStyle(style, ['enabled']), /attrs.style/);
+    assert.match(validateNode({ tag: 'div', attrs: { style } }, 'root', ['enabled']), /attrs.style/);
+    const [preview] = previewableElements([{ tag: 'div', attrs: { style: { ...style, display: 'flex' } } }], ['enabled']);
+    assert.deepEqual(preview.attrs.style, { display: 'flex' });
+  }
+  assert.throws(() => reactStyleObject({ color: { when: true } }, {}), /attr/);
+  assert.throws(() => styleObjectExpression({ color: { attr: 'enabled', when: true } }), /value/);
 });
 
 test('evaluates every matching root and attribute rule, including falsy values', () => {
@@ -475,9 +582,9 @@ test('live preview requests the draft on iframe mount and renders its visibility
   });
   const decorator = Function(
     'React', 'addons', 'useEffect', 'useState', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey',
-    'LIVE_PREVIEW_EVENT', 'LIVE_PREVIEW_CLEAR_EVENT', 'LIVE_PREVIEW_READY_EVENT', 'reactStyleObject',
+    'LIVE_PREVIEW_EVENT', 'LIVE_PREVIEW_CLEAR_EVENT', 'LIVE_PREVIEW_READY_EVENT', 'reactStyleObject', 'withInnerText',
     `${result.code}\nreturn elementBuilderPreviewDecorator;`
-  )(React, { getChannel: () => channel }, useEffect, useState, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT, reactStyleObject);
+  )(React, { getChannel: () => channel }, useEffect, useState, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT, reactStyleObject, withInnerText);
   const context = { id: 'example', args: {} };
   /** Simulate a decorated story honoring Storybook's component context override. */
   const Story = ({ component: Component = () => null }) => React.createElement(React.Fragment, null,
@@ -581,7 +688,7 @@ test('Element Builder resolves style placeholders from Controls without changing
     const values = { contentBgColor, opacity: 0, spacing: 4 };
     const live = renderLive(node, {}, values);
     assert.deepEqual(live.props.style, {
-      backgroundColor: contentBgColor, opacity: 0, marginTop: 'calc(4 * 1px)', color: '',
+      backgroundColor: contentBgColor, opacity: 0, marginTop: 'calc(4 * 1px)',
     });
     const html = previewHtml([node], values);
     assert.ok(html.includes(`background-color: ${contentBgColor}`));
@@ -595,6 +702,72 @@ test('Element Builder resolves style placeholders from Controls without changing
   }
   assert.equal(JSON.stringify(node), original);
   assert.match(renderNodeToHtml(node), /\{\{contentBgColor\}\}/);
+});
+
+test('Element Builder omits empty style values and attributes across previews and generated output', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const renderLive = await loadLiveRenderer();
+  /** Exercise post-update cleanup without deleting a populated style or another attribute. */
+  const checkStyleCleanup = (ref) => {
+    const attributes = new Map([['style', ''], ['data-test', 'keep']]);
+    const element = { getAttribute: (name) => attributes.get(name) ?? null,
+      removeAttribute: (name) => attributes.delete(name) };
+    ref(element);
+    assert.equal(attributes.has('style'), false);
+    assert.equal(attributes.get('data-test'), 'keep');
+    attributes.set('style', 'color: red;');
+    ref(element);
+    assert.equal(attributes.get('style'), 'color: red;');
+    ref(null);
+  };
+  const definitions = {
+    attrs: { style: { backgroundColor: '' } },
+    theme: { attrs: { style: { color: 'red' } } },
+  };
+  const rule = { attr: 'layout', when: 'none', value: '{{titleColor}}' };
+  const styles = [
+    { color: rule },
+    { color: '{{titleColor}}', '--empty': '{{titleColor}}' },
+    { color: ' \t ', '--empty': '', outlineColor: null },
+    { color: { ...rule, value: '' } },
+    { color: rule, opacity: { attr: 'layout', when: 'none', value: '{{opacity}}' }, display: 'flex' },
+  ];
+  for (const [index, style] of styles.entries()) {
+    const node = { tag: 'div', metadataBind: 'theme', attrs: { style }, children: [] };
+    const original = JSON.stringify(node);
+    const mixed = index === styles.length - 1;
+    const expectedStyle = mixed ? { opacity: 0, display: 'flex' } : {};
+    const expectedMarkup = mixed ? '<div style="opacity:0;display:flex"></div>' : '<div></div>';
+    const components = [];
+    for (const jsx of [previewJsx('example', [node], definitions), renderElementsToJsx('example', [node], definitions)]) {
+      if (index === 2 || index === 3) assert.doesNotMatch(jsx, /style=/);
+      const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+      const { code } = await transformAsync(source, {
+        babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+      });
+      components.push(Function('React', 'defaultAttributes', `${code}; return Example;`)(React, {}));
+    }
+    for (const titleColor of [undefined, null, '', ' \t\n ']) {
+      const values = { layout: 'none', titleColor, opacity: 0 };
+      assert.deepEqual(reactStyleObject(style, values), expectedStyle);
+      assert.deepEqual(Function('values', `return ${styleObjectExpression(style)};`)(values), expectedStyle);
+      const live = renderLive(node, definitions, values, 'root', true);
+      assert.equal(Object.hasOwn(live.props, 'style'), mixed);
+      checkStyleCleanup(live.ref);
+      assert.equal(renderToStaticMarkup(live), expectedMarkup);
+      assert.equal(previewHtml([node], values, 0, definitions).replaceAll(': ', ':').replaceAll('; ', ';'), expectedMarkup);
+      for (const Component of components) {
+        const element = Component(values);
+        assert.deepEqual(element.props.style || {}, expectedStyle);
+        if (index !== 2 && index !== 3) checkStyleCleanup(element.ref);
+        assert.equal(renderToStaticMarkup(element).replace(' class=""', ''), expectedMarkup);
+      }
+    }
+    assert.equal(JSON.stringify(node), original);
+    if (!mixed && index !== 1) assert.equal(renderNodeToHtml(node, 0, definitions), '<div></div>');
+  }
 });
 
 test('element class rules use their selected attribute in previews and generated JSX', () => {
@@ -702,7 +875,8 @@ test('incomplete class entries are excluded from previews but remain invalid for
 test('builder preserves mixed class rules when editing root and attribute definitions', async () => {
   const source = fs.readFileSync(new URL('../src/addons/attribute-builder/formModel.js', import.meta.url), 'utf8');
   const config = fs.readFileSync(new URL('../src/addons/attribute-builder/builder.json', import.meta.url), 'utf8');
-  const moduleSource = source.replace("import builderConfig from './builder.json';", `const builderConfig = ${config};`);
+  const moduleSource = source.replace("import builderConfig from './builder.json';", `const builderConfig = ${config};`)
+    .replace("'../../utils/interpolation.js'", JSON.stringify(new URL('../src/utils/interpolation.js', import.meta.url).href));
   const model = await import(`data:text/javascript,${encodeURIComponent(moduleSource)}`);
   const rootForm = model.rootAttrsToForm(attributes.attrs, 'Card');
   assert.deepEqual(model.formToRootAttrs(rootForm), attributes.attrs);

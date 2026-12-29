@@ -1,5 +1,6 @@
 // .storybook/addons/attribute-builder/formModel.js
 import builderConfig from './builder.json';
+import { validateStyle } from '../../utils/interpolation.js';
 
 export const ROOT_ATTRS_KEY = '__root_attrs__';
 
@@ -150,9 +151,8 @@ export function parseAttrsFields(classnamesText, idText, styleText, labelPrefix 
 
   if (styleText.trim() !== '') {
     const parsedStyle = JSON.parse(styleText);
-    if (!parsedStyle || typeof parsedStyle !== 'object' || Array.isArray(parsedStyle)) {
-      throw new Error(`${labelPrefix}.style must be a valid JSON object.`);
-    }
+    const error = validateStyle(parsedStyle);
+    if (error) throw new Error(error);
     out.style = parsedStyle;
   }
 

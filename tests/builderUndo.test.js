@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import { findNode, flattenTree, moveSibling, restoreNode } from '../src/addons/element-builder/treeModel.js';
+import { findNode, flattenTree, flattenDisplayTree, moveSibling, removeNode, restoreNode } from '../src/addons/element-builder/treeModel.js';
 import { buildArgTypes } from '@caweb/storybook/utils/buildArgTypes.js';
 
 test('restoring a deleted subtree preserves later edits and reports missing parents or duplicate IDs', () => {
@@ -29,7 +29,10 @@ test('moving boundary children promotes intact subtrees before or after their pa
   const parent = { id: 'parent', tag: 'section', text: 'Keep', children: [child, sibling] };
   const tree = [{ id: 'before', children: [] }, parent, { id: 'after', children: [] }];
   const original = structuredClone(tree);
-  const up = moveSibling(tree, child.id, -1);
+  const beforeText = moveSibling(tree, child.id, -1);
+  assert.equal(findNode(beforeText, 'parent').textPosition, 1);
+  assert.deepEqual(findNode(beforeText, 'parent').children, [child, sibling]);
+  const up = moveSibling(beforeText, child.id, -1);
   assert.deepEqual(up.map((node) => node.id), ['before', 'child', 'parent', 'after']);
   assert.strictEqual(up[1], child);
   assert.deepEqual(up[2], { ...parent, children: [sibling] });
@@ -87,7 +90,7 @@ test('repeated moves traverse nested sibling subtrees in both directions without
   }
 });
 
-test('anchor movement visits its containing div, empty heading, and outer divs, then reverses exactly', () => {
+test('anchor movement visits its containing div, heading text, and outer divs, then reverses exactly', () => {
   const anchor = { id: 'anchor', tag: 'a', htmlAttrs: { href: '/card' }, children: [
     { id: 'label', tag: 'span', text: 'Read more', children: [] },
   ] };
@@ -100,6 +103,7 @@ test('anchor movement visits its containing div, empty heading, and outer divs, 
   const original = structuredClone(tree);
   const positions = [
     { parentId: 'inner', index: 1 },
+    { parentId: 'heading', index: 0 },
     { parentId: 'heading', index: 0 },
     { parentId: 'inner', index: 0 },
     { parentId: 'outer', index: 0 },
@@ -121,8 +125,57 @@ test('anchor movement visits its containing div, empty heading, and outer divs, 
     flattenTree(snapshots[index]).map(({ node, parentId, index: siblingIndex }) =>
       ({ id: node.id, parentId, index: siblingIndex })));
     assert.strictEqual(findNode(moved, 'anchor'), anchor);
+    assert.deepEqual(flattenDisplayTree(moved).map(({ node, isText }) => `${node.id}:${Boolean(isText)}`),
+      flattenDisplayTree(snapshots[index]).map(({ node, isText }) => `${node.id}:${Boolean(isText)}`));
   }
   assert.deepEqual(tree, original);
+});
+
+test('movement stops on both sides of static and bound text and keeps its position through deletion undo', () => {
+  const child = { id: 'child', tag: 'span', children: [] };
+  for (const content of [{ text: 'Inner text' }, { bind: 'heading', text: '' }]) {
+    const tree = [{ id: 'parent', tag: 'div', ...content, children: [child] }];
+    const before = moveSibling(tree, 'child', -1);
+    assert.deepEqual(flattenDisplayTree(before).map(({ node, isText }) => isText ? '#text' : node.id),
+      ['parent', 'child', '#text']);
+    assert.strictEqual(findNode(before, 'child'), child);
+    assert.deepEqual(moveSibling(before, 'child', 1), tree);
+    assert.deepEqual(flattenDisplayTree(removeNode(before, 'child')).map(({ node, isText }) => isText ? '#text' : node.id),
+      ['parent', '#text']);
+    const restored = restoreNode(removeNode(before, 'child'),
+      { node: child, parentId: 'parent', index: 0, beforeText: true });
+    assert.deepEqual(restored, before);
+  }
+  const tree = [{ id: 'parent', tag: 'div', text: 'Inner', textPosition: 1, children: [child] }];
+  const after = moveSibling(tree, 'child', 1);
+  assert.deepEqual(flattenDisplayTree(after).map(({ node, isText }) => isText ? '#text' : node.id),
+    ['parent', '#text', 'child']);
+  assert.deepEqual(moveSibling(after, 'child', -1), tree);
+  assert.deepEqual(moveSibling(after, 'child', 1).map((node) => node.id), ['parent', 'child']);
+});
+
+test('promoting a subtree stops before outer text, then traverses text and void siblings reversibly', () => {
+  const child = { id: 'child', tag: 'span', children: [{ id: 'kept', tag: 'b', text: 'Keep' }] };
+  const tree = [{ id: 'outer', tag: 'div', text: 'Outer', textPosition: 1, children: [
+    { id: 'branch', tag: 'section', children: [child] },
+    { id: 'void', tag: 'img', children: [] },
+  ] }];
+  const snapshot = structuredClone(tree);
+  const states = [tree];
+  for (let index = 0; index < 4; index += 1) {
+    states.push(moveSibling(states.at(-1), 'child', 1));
+    assert.strictEqual(findNode(states.at(-1), 'child'), child);
+  }
+  assert.equal(findNode(states[1], 'outer').textPosition, 2);
+  assert.equal(findNode(states[2], 'outer').textPosition, 1);
+  assert.deepEqual(findNode(states[3], 'outer').children.map((node) => node.id), ['branch', 'void', 'child']);
+  assert.deepEqual(states[4].map((node) => node.id), ['outer', 'child']);
+  let reversed = states.at(-1);
+  for (let index = states.length - 2; index >= 0; index -= 1) {
+    reversed = moveSibling(reversed, 'child', -1);
+    assert.deepEqual(reversed, states[index]);
+  }
+  assert.deepEqual(tree, snapshot);
 });
 
 /** Mount a builder against mocked Storybook state and APIs for interaction tests. */
@@ -342,6 +395,7 @@ test('Attribute Builder resolves root templates as Controls change while preserv
   app.setAttributes({ attrs: {
     classnames: ['card card-{{layout}}', { attr: 'show', when: false, class: 'hidden' }],
     id: 'card-{{layout}}-{{count}}',
+    style: { color: { attr: 'show', when: false, value: 'red' }, '--count': '{{count}}' },
   } });
   app.updateArgs({ layout: 'standout', show: false, count: 0 });
   await app.button(instance, 'Load').props.onClick();
@@ -353,10 +407,12 @@ test('Attribute Builder resolves root templates as Controls change while preserv
   assert.equal(raw.attrs.classnames[0], 'card card-{{layout}}');
   app.button(instance, 'Resolved attrs').props.onClick();
   app.flush();
-  assert.deepEqual(output(), { attrs: { classnames: 'card card-standout hidden', id: 'card-standout-0' } });
+  assert.deepEqual(output(), { attrs: { classnames: 'card card-standout hidden', id: 'card-standout-0',
+    style: { color: 'red', '--count': 0 } } });
   app.updateArgs({ layout: 'understated', show: true, count: null });
   app.flush();
-  assert.deepEqual(output(), { attrs: { classnames: 'card card-understated', id: 'card-understated-' } });
+  assert.deepEqual(output(), { attrs: { classnames: 'card card-understated', id: 'card-understated-',
+    style: { '--count': '' } } });
   app.button(instance, 'attributes.json').props.onClick();
   app.flush();
   assert.deepEqual(output(), raw);
@@ -369,6 +425,7 @@ test('Attribute Builder resolves selected attribute rules and unsaved templates 
   app.setAttributes({ title: { label: 'Title', description: 'Heading', type: 'string', attrs: {
     classnames: ['title-{{layout}}', { when: 'Hello', template: 'has-{{value}}' }],
     id: 'title-{{count}}',
+    style: { color: { attr: 'title', when: 'Hello', value: 'blue' } },
   } } });
   app.updateArgs({ title: 'Hello', layout: 'standout', count: 0 });
   await app.button(instance, 'Load').props.onClick();
@@ -379,15 +436,17 @@ test('Attribute Builder resolves selected attribute rules and unsaved templates 
   const raw = output();
   app.button(instance, 'Resolved attrs').props.onClick();
   app.flush();
-  assert.deepEqual(output(), { title: { attrs: { classnames: 'title-standout has-Hello', id: 'title-0' } } });
+  assert.deepEqual(output(), { title: { attrs: { classnames: 'title-standout has-Hello', id: 'title-0',
+    style: { color: 'blue' } } } });
   app.find(instance, (node) => node.type?.name === 'HtmlAttrsSection')[0].props.update('attrsId', 'edited-{{layout}}');
   app.flush();
   app.updateArgs({ title: '', layout: 'default' });
   app.flush();
-  assert.deepEqual(output(), { title: { attrs: { classnames: 'title-default', id: 'edited-default' } } });
+  assert.deepEqual(output(), { title: { attrs: { classnames: 'title-default', id: 'edited-default', style: {} } } });
   app.button(instance, 'attributes.json').props.onClick();
   app.flush();
   assert.deepEqual(output().title.attrs.classnames, raw.title.attrs.classnames);
+  assert.deepEqual(output().title.attrs.style, raw.title.attrs.style);
   assert.equal(output().title.attrs.id, 'edited-{{layout}}');
   app.button(instance, 'default-attributes.json').props.onClick();
   app.flush();
@@ -445,6 +504,16 @@ test('Element Builder enables boundary movement and saves children outside their
     assert.equal(action().props.disabled, false);
     action().props.onClick();
     app.flush();
+    if (direction === 'up') {
+      assert.equal(action().props.disabled, false);
+      await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+      app.flush();
+      assert.equal(app.getElements()[0].textPosition, 1);
+      assert.equal(app.getElements()[0].children[0].id, 'child');
+      saves.length = 0;
+      action().props.onClick();
+      app.flush();
+    }
     assert.equal(action().props.disabled, true);
     await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
     app.flush();
@@ -572,6 +641,9 @@ test('Element Builder reports invalid style JSON and saves valid CSS property na
     node.props.placeholder === '{"background-color":"blue"}')[0];
   editor().props.onChange({ target: { value: '{ background-color: blue }' } });
   app.flush();
+  editor().props.onBlur();
+  app.flush();
+  assert.equal(editor().props.value, '{ background-color: blue }');
   assert.ok(app.find(instance, (node) => node.type === 'small' &&
     typeof node.props.children === 'string' && node.props.children.startsWith('Invalid style JSON:')).length);
   editor().props.onChange({ target: { value: '{"background-color":"blue"}' } });
@@ -579,6 +651,37 @@ test('Element Builder reports invalid style JSON and saves valid CSS property na
   await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
   app.flush();
   assert.deepEqual(app.getElements()[0].attrs.style, { 'background-color': 'blue' });
+});
+
+test('Element Builder reports invalid conditional styles and persists valid rule objects unchanged', async () => {
+  const app = await createHarness('element');
+  const instance = app.mount();
+  await app.settle();
+  const editor = () => app.find(instance, (node) => node.type === 'textarea' &&
+    node.props.placeholder === '{"background-color":"blue"}')[0];
+  const style = { color: { attr: 'title', when: 'Danger', value: '{{title}}' }, display: 'flex' };
+  for (const invalid of [{ color: { when: 'Danger', value: 'red' } },
+    { color: { attr: 'missing', when: 'Danger', value: 'red' } }]) {
+    editor().props.onChange({ target: { value: JSON.stringify(invalid) } });
+    app.flush();
+    editor().props.onBlur();
+    app.flush();
+    assert.equal(editor().props.value, JSON.stringify(invalid));
+    assert.ok(app.find(instance, (node) => node.type === 'small' &&
+      typeof node.props.children === 'string' && node.props.children.includes('attrs.style')).length);
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    app.flush();
+    assert.deepEqual(app.getElements()[0].attrs.style, {});
+  }
+  editor().props.onChange({ target: { value: JSON.stringify(style) } });
+  app.flush();
+  assert.equal(editor().props.value, JSON.stringify(style));
+  editor().props.onBlur();
+  app.flush();
+  assert.equal(editor().props.value, JSON.stringify(style, null, 2));
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.deepEqual(app.getElements()[0].attrs.style, style);
 });
 
 test('Element Builder filters suggestions by rendered tag without restricting custom attributes', async () => {

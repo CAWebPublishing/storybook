@@ -51,6 +51,7 @@ import {
   makeNodeId,
   createNode,
   flattenTree,
+  flattenDisplayTree,
   findNode,
   updateNode,
   appendChildNode,
@@ -64,6 +65,8 @@ import {
   previewHtml,
   previewJsx,
 } from './treeModel.js';
+import { innerTextPosition } from '../../utils/elementContent.js';
+import { validateStyle } from '../../utils/interpolation.js';
 
 const ADDON_ID = 'caweb/element-builder';
 const PANEL_ID = `${ADDON_ID}/panel`;
@@ -367,6 +370,8 @@ function ElementBuilderPanel({ active }) {
   const visibility = selectedNode?.visibility;
   const visibilityError = validateVisibilityRule(visibility, attrKeys);
   const bindingError = selectedNode ? validateBindings(selectedNode, attributesMap, storyArgs) : null;
+  const selectedStyleError = styleError || (selectedNode?.attrs?.style !== undefined
+    ? validateStyle(selectedNode.attrs.style, attrKeys) : '');
 
   function selectNode(node) {
     setSelectedId(node.id);
@@ -514,10 +519,13 @@ function ElementBuilderPanel({ active }) {
       </fieldset>
 
       <div style={panelsRowStyle(isWide)}>
-        <fieldset style={sidePaneStyle(isWide, TREE_PANE_WIDTH)}>
+        <fieldset style={{ ...sidePaneStyle(isWide, TREE_PANE_WIDTH), alignContent: 'start' }}>
           <legend style={legendStyle}>Element Tree</legend>
           <div style={treeListStyle}>
-            {flatRows.map(({ node, depth }) => {
+            {flattenDisplayTree(elements).map(({ node, depth, isText }) => {
+              if (isText) return <div key={`${node.id}-inner-text`} style={treeNodeButtonStyle(depth, false)}>
+                <small>{node.bind?.trim() ? `Text ← ${node.bind.trim()}` : 'Text'}: {resolvePreviewText(node, storyArgs)}</small>
+              </div>;
               const activeRow = node.id === selectedId;
               const rowTagBind = node.tagBind?.trim() || '';
               const rowTag = resolveTagName(
@@ -579,6 +587,8 @@ function ElementBuilderPanel({ active }) {
                     index: selectedRow.index,
                     beforeId: siblings[selectedRow.index - 1]?.id,
                     afterId: siblings[selectedRow.index + 1]?.id,
+                    beforeText: selectedRow.parentId !== null &&
+                      selectedRow.index < innerTextPosition(findNode(elements, selectedRow.parentId)),
                     persisted: false,
                   };
                   const dir = componentDir.trim();
@@ -861,26 +871,31 @@ function ElementBuilderPanel({ active }) {
                 rows={2}
                 value={styleDraft}
                 placeholder={'{"background-color":"blue"}'}
+                onBlur={() => {
+                  if (!selectedStyleError) setStyleDraft(JSON.stringify(selectedNode.attrs?.style || {}, null, 2));
+                }}
                 onChange={(e) => {
                   const raw = e.target.value;
                   setStyleDraft(raw);
                   try {
                     const parsed = JSON.parse(raw || '{}');
-                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    const error = validateStyle(parsed, attrKeys);
+                    if (!error) {
                       setStyleError('');
                       mutateSelected((n) => ({
                         ...n,
                         attrs: { ...n.attrs, style: parsed },
                       }));
                     } else {
-                      setStyleError('Style must be a JSON object.');
+                      setStyleError(error);
                     }
                   } catch (error) {
                     setStyleError(`Invalid style JSON: ${error.message}`);
                   }
                 }}
               />
-              {styleError && <small style={errorTextStyle}>{styleError}</small>}
+              <small>Use plain values, {'{{attributeName}}'} bindings, or rules with attr, when / notWhen, and value. Unmatched rules omit the property.</small>
+              {selectedStyleError && <small style={errorTextStyle}>{selectedStyleError}</small>}
             </label>
             <details style={detailsStyle}>
               <summary style={detailsSummaryStyle}>

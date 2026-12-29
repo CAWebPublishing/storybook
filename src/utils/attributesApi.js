@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { validateClassnames } from './classnameRules.js';
+import { validateStyle } from './interpolation.js';
 import { validateAttributeRequirements } from './attributeRequirements.js';
 import { prepareStoryAttributeCleanup } from './storyAttributeCleanup.js';
 import { resolveProjectOptions } from '../options.js';
@@ -164,7 +165,7 @@ function readBody(req) {
 }
 
 /** Validate an `attrs` block and its optional root-level class rules. */
-function validateAttrsObject(attrs, { root = false, attributeKeys = [] } = {}) {
+function validateAttrsObject(attrs, { root = false, attributeKeys } = {}) {
   if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) {
     return 'attrs must be an object.';
   }
@@ -186,17 +187,15 @@ function validateAttrsObject(attrs, { root = false, attributeKeys = [] } = {}) {
   if (attrs.id !== undefined && typeof attrs.id !== 'string') {
     return 'attrs.id must be a string.';
   }
-  if (
-    attrs.style !== undefined &&
-    (!attrs.style || typeof attrs.style !== 'object' || Array.isArray(attrs.style))
-  ) {
-    return 'attrs.style must be an object.';
+  if (attrs.style !== undefined) {
+    const error = validateStyle(attrs.style, attributeKeys);
+    if (error) return error;
   }
   return null;
 }
 
 /** Validate one complete attribute definition before it is persisted. */
-function validateDefinition(key, definition) {
+function validateDefinition(key, definition, attributeKeys) {
   const requiredErrors = validateAttributeRequirements(key, definition);
   if (requiredErrors.length > 0) return requiredErrors[0];
   if (definition.type !== undefined && !VALID_TYPES.has(definition.type)) {
@@ -206,7 +205,7 @@ function validateDefinition(key, definition) {
     return 'labels requires an options array.';
   }
   if (definition.attrs !== undefined) {
-    const attrsErr = validateAttrsObject(definition.attrs);
+    const attrsErr = validateAttrsObject(definition.attrs, { attributeKeys });
     if (attrsErr) return attrsErr;
   }
   if (definition.if !== undefined) {
@@ -373,7 +372,8 @@ export function registerAttributesMiddleware(app, options = {}) {
         return;
       }
 
-      const validationError = validateDefinition(key, definition);
+      const validationError = validateDefinition(key, definition,
+        [...Object.keys(attrs).filter((name) => name !== 'attrs'), key]);
       if (validationError) {
         sendJson(res, 400, { error: validationError });
         return;
@@ -395,6 +395,13 @@ export function registerAttributesMiddleware(app, options = {}) {
               ? { ...rule, attr: key }
               : rule
           );
+        }
+        for (const htmlAttrs of [attrs.attrs, ...Object.values(attrs).map((config) => config?.attrs), definition.attrs]) {
+          if (!htmlAttrs?.style) continue;
+          htmlAttrs.style = Object.fromEntries(Object.entries(htmlAttrs.style).map(([property, value]) => [
+            property, value && typeof value === 'object' && value.attr === previousKey
+              ? { ...value, attr: key } : value,
+          ]));
         }
         delete attrs[previousKey];
         delete defaults[previousKey];
@@ -471,6 +478,13 @@ export function registerAttributesMiddleware(app, options = {}) {
       if (Array.isArray(attrs.attrs?.classnames) &&
           attrs.attrs.classnames.some((rule) => rule && typeof rule === 'object' && rule.attr === key)) {
         sendJson(res, 400, { error: `Remove root class rules referencing "${key}" before deleting it.` });
+        return;
+      }
+      const styleReference = Object.entries(attrs).some(([name, config]) => name !== key &&
+        Object.values((name === 'attrs' ? config : config.attrs)?.style || {}).some(
+          (rule) => rule && typeof rule === 'object' && rule.attr === key));
+      if (styleReference) {
+        sendJson(res, 400, { error: `Remove style rules referencing "${key}" before deleting it.` });
         return;
       }
 

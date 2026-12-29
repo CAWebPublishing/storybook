@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { validateClassnames } from '../utils/classnameRules.js';
+import { validateStyle } from '../utils/interpolation.js';
 import { validateAttributeRequirements } from '../utils/attributeRequirements.js';
 import { resolveProjectOptions } from '../options.js';
 
@@ -37,7 +38,7 @@ const findAttributeFiles = (dir) => {
 };
 
 /** Validate an `attrs` block and append contextual errors to the supplied list. */
-const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attributeKeys = [] } = {}) => {
+const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attributeKeys } = {}) => {
   if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) {
     errors.push(`${contextLabel}: "attrs" must be an object`);
     return;
@@ -66,11 +67,9 @@ const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attrib
     errors.push(`${contextLabel}: "attrs.id" must be a string`);
   }
 
-  if (
-    attrs.style !== undefined &&
-    (!attrs.style || typeof attrs.style !== 'object' || Array.isArray(attrs.style))
-  ) {
-    errors.push(`${contextLabel}: "attrs.style" must be an object`);
+  if (attrs.style !== undefined) {
+    const error = validateStyle(attrs.style, attributeKeys);
+    if (error) errors.push(`${contextLabel}: ${error}`);
   }
 };
 
@@ -126,7 +125,9 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
     }
 
     if (config.attrs !== undefined) {
-      validateAttrsObject(config.attrs, `${rel} -> "${key}"`, errors);
+      validateAttrsObject(config.attrs, `${rel} -> "${key}"`, errors, {
+        attributeKeys: Object.keys(data).filter((name) => name !== 'attrs'),
+      });
     }
 
     if (config.if !== undefined) {
@@ -277,7 +278,23 @@ const buildAttrsSchema = ({ root = false } = {}) => ({
     id: { type: 'string' },
     style: {
       type: 'object',
-      additionalProperties: true,
+      additionalProperties: {
+        oneOf: [
+          { type: ['string', 'number', 'boolean', 'null'] },
+          {
+            type: 'object',
+            properties: {
+              attr: { type: 'string', minLength: 1, pattern: '\\S' },
+              when: { type: ['string', 'number', 'boolean'] },
+              notWhen: { type: ['string', 'number', 'boolean'] },
+              value: { type: ['string', 'number'] },
+            },
+            required: ['attr', 'value'],
+            anyOf: [{ required: ['when'] }, { required: ['notWhen'] }],
+            additionalProperties: false,
+          },
+        ],
+      },
     },
   },
   additionalProperties: false,

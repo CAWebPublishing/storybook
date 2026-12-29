@@ -86,6 +86,33 @@ its priority; Controls continue to sort by priority. Choose **Custom target arg*
 to enter a value outside that list.
 New attributes start with an empty key and a placeholder.
 
+Valid input is pretty-printed with two-space indentation when the field loses
+focus. Typing is not interrupted; invalid input remains editable with an inline error.
+
+The **attrs.style** JSON field accepts plain values, `{{attributeName}}`
+bindings, and conditional property rules:
+
+```json
+{
+  "color": {
+    "attr": "variant",
+    "when": "danger",
+    "value": "{{dangerColor}}"
+  },
+  "display": "flex"
+}
+```
+
+Use an existing attribute key for `attr` without braces, and a string, number,
+or boolean for `when` / `notWhen`. Both conditions may be supplied. `value` must
+be a string or number; its bindings refer to attribute names. **Resolved attrs**
+evaluates rules using current Controls without changing saved templates.
+Unmatched rules omit their property, including when the controlling value is
+missing or null. Invalid rules cannot be saved. Renaming an attribute updates
+style-rule controlling references; remove references in other metadata before
+deleting the attribute. See [Element Builder](../element-builder/README.md#conditional-inline-styles)
+for output and style precedence details.
+
 **Icon Picker** stores a string icon name and provides a searchable visual picker
 in Controls. Configure top-level `iconSelection` once in the consumer's
 `storybook.config.js`, for example `./src/icon-library/selection.json`, relative to

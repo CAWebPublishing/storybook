@@ -1,7 +1,8 @@
 // .storybook/addons/element-builder/treeModel.js
 import { collectClassnameExpressions, conditionExpression, evaluateClassnames, matchesCondition } from '../../utils/classnameRules.js';
-import { INTERPOLATION_RE, interpolateWithArgs, interpolatedTextExpression, reactStyleObject, styleObjectExpression } from '../../utils/interpolation.js';
+import { EMPTY_STYLE_REF_EXPRESSION, INTERPOLATION_RE, interpolateWithArgs, interpolatedTextExpression, reactStyleObject, styleObjectExpression } from '../../utils/interpolation.js';
 import { boundTagExpression, getMetadataBindingKey, resolveTagName, validateHtmlAttrName } from './enforcement.js';
+import { hasInnerText, innerTextPosition, withInnerText } from '../../utils/elementContent.js';
 
 export { interpolateWithArgs, interpolatedTextExpression } from '../../utils/interpolation.js';
 export { RESERVED_HTML_ATTRS, resolveTagName, validateHtmlAttrName, previewableElements } from './enforcement.js';
@@ -100,6 +101,16 @@ export function flattenTree(nodes, depth = 0, parentId = null, out = []) {
   return out;
 }
 
+/** Include inner-text markers in the displayed tree without treating them as elements. */
+export function flattenDisplayTree(nodes, depth = 0) {
+  return nodes.flatMap((node) => [
+    { node, depth },
+    ...withInnerText(node,
+      (node.children || []).map((child) => flattenDisplayTree([child], depth + 1)),
+      hasInnerText(node) ? [{ node, depth: depth + 1, isText: true }] : undefined).flat(),
+  ]);
+}
+
 /** Find a node by id anywhere in an element tree. */
 export function findNode(nodes, targetId) {
   for (const node of nodes) {
@@ -139,16 +150,35 @@ export function appendChildNode(nodes, parentId, child) {
   }));
 }
 
+/** Keep inner text anchored when children are inserted, removed, or promoted. */
+function withMovedChildren(parent, children, offset) {
+  if (!hasInnerText(parent) && parent.textPosition === undefined) return { ...parent, children };
+  const previous = parent.children || [];
+  const position = innerTextPosition(parent);
+  const remaining = new Set(children.map((child) => child.id));
+  const existing = new Set(previous.map((child) => child.id));
+  let nextPosition = previous.slice(0, position).filter((child) => remaining.has(child.id)).length;
+  children.forEach((child, index) => {
+    if (!existing.has(child.id) && (index < nextPosition || index === nextPosition && offset > 0)) {
+      nextPosition += 1;
+    }
+  });
+  return withTextPosition({ ...parent, children }, nextPosition);
+}
+
+/** Omit the default leading-text position from saved metadata. */
+function withTextPosition(node, position) {
+  const { textPosition, ...rest } = node;
+  return position ? { ...rest, textPosition: position } : rest;
+}
+
 /** Remove a node and its descendants from the tree. */
 export function removeNode(nodes, targetId) {
   return nodes
     .filter((node) => node.id !== targetId)
-    .map((node) => ({
-      ...node,
-      children: Array.isArray(node.children)
+    .map((node) => withMovedChildren(node, Array.isArray(node.children)
         ? removeNode(node.children, targetId)
-        : [],
-    }));
+        : [], 0));
 }
 
 /** Restore a deleted subtree at its former sibling position when possible. */
@@ -171,7 +201,7 @@ export function restoreNode(nodes, deletion) {
     return next;
   };
   return parentId
-    ? updateNode(nodes, parentId, (parent) => ({ ...parent, children: insert(parent.children || []) }))
+    ? updateNode(nodes, parentId, (parent) => withMovedChildren(parent, insert(parent.children || []), deletion.beforeText ? 1 : -1))
     : insert(nodes);
 }
 
@@ -189,7 +219,7 @@ export function moveSibling(nodes, targetId, offset) {
     if (!VOID_TAGS.has(neighbor.tag)) {
       const children = [...(neighbor.children || [])];
       children.splice(offset < 0 ? children.length : 0, 0, moved);
-      copy[copy.findIndex((node) => node.id === neighbor.id)] = { ...neighbor, children };
+      copy[copy.findIndex((node) => node.id === neighbor.id)] = withMovedChildren(neighbor, children, offset);
       return copy;
     }
     copy.splice(nextIdx, 0, moved);
@@ -198,11 +228,19 @@ export function moveSibling(nodes, targetId, offset) {
   for (const [parentIndex, parent] of nodes.entries()) {
     const children = parent.children || [];
     const childIndex = children.findIndex((child) => child.id === targetId);
+    if (childIndex !== -1 && hasInnerText(parent)) {
+      const position = innerTextPosition(parent);
+      if ((offset < 0 && childIndex === position) || (offset > 0 && childIndex === position - 1)) {
+        const next = [...nodes];
+        next[parentIndex] = withTextPosition(parent, position - offset);
+        return next;
+      }
+    }
     if (childIndex !== -1 && (childIndex + offset < 0 || childIndex + offset >= children.length)) {
       const nextChildren = [...children];
       const [moved] = nextChildren.splice(childIndex, 1);
       const next = [...nodes];
-      next[parentIndex] = { ...parent, children: nextChildren };
+      next[parentIndex] = withMovedChildren(parent, nextChildren, offset);
       // Cross only one parent boundary per click, retaining the moved node's descendants.
       next.splice(parentIndex + (offset < 0 ? 0 : 1), 0, moved);
       return next;
@@ -210,7 +248,7 @@ export function moveSibling(nodes, targetId, offset) {
     const nextChildren = moveSibling(children, targetId, offset);
     if (nextChildren !== children) {
       const next = [...nodes];
-      next[parentIndex] = { ...parent, children: nextChildren };
+      next[parentIndex] = withMovedChildren(parent, nextChildren, offset);
       return next;
     }
   }
@@ -389,7 +427,10 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
         const escapedId = resolvedId.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         parts.push(`id="${escapedId}"`);
       }
-      const mergedStyle = reactStyleObject({ ...(inheritedAttrs.style || {}), ...(attrs.style || {}) }, safeArgs);
+      const mergedStyle = reactStyleObject({
+        ...(root ? attributes.attrs?.style : {}),
+        ...(inheritedAttrs.style || {}), ...(attrs.style || {}),
+      }, safeArgs);
       if (Object.keys(mergedStyle).length > 0) {
         const inline = Object.entries(mergedStyle)
           .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${v}`)
@@ -411,9 +452,9 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
         return `${indent}${open}${resolvedText}</${resolvedTag}>`;
       }
       const lines = [`${indent}${open}`];
-      if (resolvedText.trim()) lines.push(`${indent}  ${resolvedText}`);
-      const childHtml = previewHtml(children, safeArgs, safeDepth + 1, attributes, false);
-      if (childHtml) lines.push(childHtml);
+      lines.push(...withInnerText(node,
+        children.map((child) => previewHtml([child], safeArgs, safeDepth + 1, attributes, false)),
+        resolvedText.trim() ? `${indent}  ${resolvedText}` : undefined).filter(Boolean));
       lines.push(`${indent}</${resolvedTag}>`);
       return lines.join('\n');
     })
@@ -484,7 +525,8 @@ function previewNodeJsx(
     ...(attrs.style || {}),
   };
   if (Object.keys(mergedStyle).length > 0) {
-    jsxProps.push(`style={${styleObjectExpression(mergedStyle)}}`);
+    const style = styleObjectExpression(mergedStyle);
+    if (style !== '{}') jsxProps.push(`style={${style}}`, `ref={${EMPTY_STYLE_REF_EXPRESSION}}`);
   }
 
   if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
@@ -512,16 +554,14 @@ function previewNodeJsx(
   }
 
   const lines = [`${indent}${openTag}`];
+  let content;
   if (bindKey) {
-    lines.push(
-      `${indent}  ${text ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}` : `{values.${bindKey} ?? ''}`}`
-    );
+    content = `${indent}  ${text ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}` : `{values.${bindKey} ?? ''}`}`;
   } else if (text.trim()) {
-    lines.push(`${indent}  ${textExpression ? `{${textExpression}}` : text}`);
+    content = `${indent}  ${textExpression ? `{${textExpression}}` : text}`;
   }
-  for (const child of children) {
-    lines.push(previewNodeJsx(child, attributes, depth + 1, false, tagBindings));
-  }
+  lines.push(...withInnerText(node, children.map((child) =>
+    previewNodeJsx(child, attributes, depth + 1, false, tagBindings)), content));
   lines.push(`${indent}</${jsxTag}>`);
   return lines.join('\n');
 }

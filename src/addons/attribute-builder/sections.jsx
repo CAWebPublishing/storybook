@@ -431,6 +431,13 @@ function renderField(name, form, update, attrKeys = []) {
   }
 
   if (name === 'attrsStyleText') {
+    let style;
+    let error;
+    try {
+      style = parseAttrsFields('', '', form[name])?.style;
+    } catch (err) {
+      error = err.message;
+    }
     return (
       <label key={name} style={fieldStyle}>
         <FieldHeading name={name} />
@@ -439,8 +446,13 @@ function renderField(name, form, update, attrKeys = []) {
           rows={name === 'attrsClassnamesText' ? 3 : 2}
           value={form[name]}
           onChange={(e) => update(name, e.target.value)}
+          onBlur={() => {
+            if (style) update(name, JSON.stringify(style, null, 2));
+          }}
           placeholder={meta.placeholder}
         />
+        <small>Style values can be literals, {'{{attributeName}}'} bindings, or rules with attr, when / notWhen, and value.</small>
+        {error && <small role="status" style={{ color: '#b42318' }}>{error}</small>}
       </label>
     );
   }

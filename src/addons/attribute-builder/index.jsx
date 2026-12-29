@@ -6,7 +6,7 @@ import builderConfig from './builder.json';
 import { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT, CONTROLS_PREVIEW_READY_EVENT } from '../shared/events.js';
 import { validateAttributeRequirements } from '../../utils/attributeRequirements.js';
 import { evaluateClassnames } from '../../utils/classnameRules.js';
-import { interpolateWithArgs } from '../../utils/interpolation.js';
+import { interpolateWithArgs, resolveStyleObject } from '../../utils/interpolation.js';
 import {
   ROOT_ATTRS_KEY,
   getOrderedAttributeKeys,
@@ -51,6 +51,9 @@ function resolvePreviewAttrs(attrs, values, attributeKey = null) {
   }
   if (attrs.id !== undefined) {
     resolved.id = interpolateWithArgs(attrs.id, values);
+  }
+  if (attrs.style !== undefined) {
+    resolved.style = resolveStyleObject(attrs.style, values);
   }
   return resolved;
 }

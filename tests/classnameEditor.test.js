@@ -96,6 +96,40 @@ test('Attribute Builder classname fields keep their reconciliation identity whil
   }
 });
 
+test('Attribute Builder pretty-prints style JSON on blur without rewriting invalid edits', async () => {
+  const model = await loadEditor();
+  const style = { color: { attr: 'enabled', when: false, value: '{{color}}' }, opacity: 0 };
+  for (const root of [false, true]) {
+    const form = root ? model.rootAttrsToForm({ style }, 'Content') : model.attributeToForm('title', {
+      label: 'Title', description: 'Heading', attrs: { style },
+    }, '');
+    const editor = mountEditor(model, form, ['enabled', 'color', 'title']);
+    const input = () => editor.find((node) => node.type === 'textarea' && node.props.value === form.attrsStyleText)[0];
+    const compact = JSON.stringify(style);
+    input().props.onChange({ target: { value: compact } });
+    editor.render();
+    assert.equal(input().props.value, compact);
+    input().props.onBlur();
+    editor.render();
+    assert.equal(input().props.value, JSON.stringify(style, null, 2));
+    assert.deepEqual((root ? model.formToRootAttrs(form) : model.formToPayload(form).definition.attrs).style, style);
+    for (const raw of ['{"color":', '{"color":{"when":true}}']) {
+      input().props.onChange({ target: { value: raw } });
+      editor.render();
+      input().props.onBlur();
+      editor.render();
+      assert.equal(input().props.value, raw);
+      assert.ok(editor.find((node) => node.type === 'small' && node.props.role === 'status').length);
+    }
+    input().props.onChange({ target: { value: '' } });
+    editor.render();
+    input().props.onBlur();
+    editor.render();
+    assert.equal(input().props.value, '');
+    assert.equal(editor.find((node) => node.type === 'small' && node.props.role === 'status').length, 0);
+  }
+});
+
 test('inherited classname editors disable fields and expose no add or remove actions', async () => {
   const model = await loadEditor();
   const { renderToStaticMarkup } = await import('react-dom/server');

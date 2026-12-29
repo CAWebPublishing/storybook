@@ -5,6 +5,7 @@ import { evaluateClassnames, matchesCondition } from '../../utils/classnameRules
 import { interpolateWithArgs, resolveLiveHtmlAttrs } from './treeModel.js';
 import { getMetadataBindingKey, resolveTagName } from './enforcement.js';
 import { reactStyleObject } from '../../utils/interpolation.js';
+import { withInnerText } from '../../utils/elementContent.js';
 import { LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '../shared/events.js';
 
 export { LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '../shared/events.js';
@@ -75,9 +76,12 @@ function renderLiveNode(node, attributes = {}, values = {}, key = 'root', isRoot
     ...(boundDef?.attrs?.style || {}),
     ...(attrs.style || {}),
   };
-  if (Object.keys(mergedStyle).length > 0) {
-    props.style = reactStyleObject(mergedStyle, values);
-  }
+  const style = reactStyleObject(mergedStyle, values);
+  if (Object.keys(style).length > 0) props.style = style;
+  // React clears declarations but leaves style="" on an existing DOM node.
+  props.ref = (element) => {
+    if (element?.getAttribute('style') === '') element.removeAttribute('style');
+  };
 
   if (VOID_TAGS.has(tag)) {
     return React.createElement(tag, props);
@@ -85,19 +89,9 @@ function renderLiveNode(node, attributes = {}, values = {}, key = 'root', isRoot
 
   const children = Array.isArray(node.children) ? node.children : [];
   const text = interpolateWithArgs(typeof node.text === 'string' ? node.text : '', values);
-  const inner = [];
-
-  if (bindKey) {
-    inner.push(values[bindKey] || text);
-  } else if (text) {
-    inner.push(text);
-  }
-
-  children.forEach((child, idx) => {
-    inner.push(
-      renderLiveNode(child, attributes, values, child.id || `${key}-${idx}`, false)
-    );
-  });
+  const inner = withInnerText(node, children.map((child, idx) =>
+    renderLiveNode(child, attributes, values, child.id || `${key}-${idx}`, false)),
+    bindKey ? values[bindKey] || text : text || undefined);
 
   return React.createElement(tag, props, ...inner);
 }

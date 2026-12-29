@@ -68,6 +68,7 @@ export const treeNodeButtonStyle = (depth, activeRow) => ({
 
 export const treeActionsStyle = {
   display: 'flex',
+  alignItems: 'center',
   gap: 6,
   flexWrap: 'wrap',
 };
