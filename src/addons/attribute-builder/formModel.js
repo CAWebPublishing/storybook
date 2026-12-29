@@ -378,6 +378,10 @@ export function formToPayload(form) {
     }
   }
 
+  if (parsedControl === 'icon' || parsedControl?.type === 'icon') {
+    if (form.type !== 'string') throw new Error('Icon Picker requires the String value type.');
+  }
+
   const optionLines = form.optionsText
     .split('\n')
     .map((line) => line.trim())

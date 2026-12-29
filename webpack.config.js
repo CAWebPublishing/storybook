@@ -59,7 +59,9 @@ export default {
   target: ['web', 'es2022'],
   entry: {
     'components/HtmlInclude': path.join(source, 'components/HtmlInclude.jsx'),
+    'components/IconPicker': path.join(source, 'components/IconPicker.jsx'),
     'client/manager': path.join(source, 'manager.js'),
+    'client/icon-controls': path.join(source, 'icon-controls.js'),
     'client/attribute-builder': path.join(source, 'addons/attribute-builder/index.jsx'),
     'client/element-builder': path.join(source, 'addons/element-builder/index.jsx'),
     'client/scss-builder': path.join(source, 'addons/scss-builder/index.jsx'),

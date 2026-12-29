@@ -74,6 +74,7 @@
         { "value": "check", "label": "Stacked Checkboxes" },
         { "value": "inline-check", "label": "Inline Checkboxes" },
         { "value": "color", "label": "Color" },
+        { "value": "icon", "label": "Icon Picker" },
         { "value": "date", "label": "Date" },
         { "value": "file", "label": "File" },
         { "value": "array", "label": "Array" },

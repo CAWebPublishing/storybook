@@ -20,7 +20,6 @@ import {
   resolveDiviTypeForControl,
 } from './formModel.js';
 import { clearControlsPreview, refreshControlsPreview, sendControlsPreview, updateControlsPreview } from './controlsPreview.js';
-import { registerControlsPreviewPanel } from './controlsPreviewPanel.jsx';
 import {
   CoreControlSection,
   OptionsAndConditionSection,
@@ -760,7 +759,6 @@ function AttributeBuilderPanel() {
 }
 
 addons.register(ADDON_ID, () => {
-  registerControlsPreviewPanel();
   addons.add(PANEL_ID, {
     type: types.PANEL,
     title: () => <AttributeBuilderTitle />,

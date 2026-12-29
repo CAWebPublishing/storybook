@@ -85,6 +85,25 @@ directory. Moving an attribute changes its position in the file without changing
 its priority; Controls continue to sort by priority. Choose **Custom target arg**
 to enter a value outside that list.
 New attributes start with an empty key and a placeholder.
+
+**Icon Picker** stores a string icon name and provides a searchable visual picker
+in Controls. Configure top-level `iconSelection` once in the consumer's
+`storybook.config.js`, for example `./src/icon-library/selection.json`, relative to
+that config's directory. The local file is embedded in Storybook; no static
+directory or browser URL is needed. All Icon Pickers share this catalog; individual
+attributes only need `"type": "string"` and `"control": "icon"`. Icon
+previews use SVG paths directly, including in popped-out Controls.
+Category and subcategory headers follow the manager theme and can be collapsed
+independently without changing field priority.
+Native controls share tables, with column headings shown only once per visible
+category, even when icon pickers or subcategories split its controls.
+Reset, Update story, and Create story use Storybook's native themed buttons and
+Bar component in a 41px footer anchored to the panel bottom while controls scroll
+independently. The footer matches native action order, spacing, tooltips, unsaved
+changes text, and compact labels in narrow panels. **Create new story** opens
+Storybook's native Modal with an export-name field and Create / Cancel actions.
+Like native Controls, the bar slides in for unsaved changes to an editable
+development story and disappears after resetting or saving.
 Unsaved edits preview in the current story's Controls, and changes to a default
 value update the canvas. Category changes regroup Controls immediately,
 including clearing a category to remove its group. Priority edits reorder

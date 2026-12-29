@@ -20,6 +20,72 @@ npm install --save-dev @caweb/storybook vite \
 
 React/ReactDOM must also be installed by the consuming project.
 
+## Generic Icon Picker
+
+Import `IconPicker` from `@caweb/storybook/components/IconPicker`. This controlled
+React component accepts any icon catalog and calls `onChange` with the selected
+icon's name, or `''` when cleared. It does not replace Storybook's Controls table
+or register a new native control type.
+
+```jsx
+import IconPicker from '@caweb/storybook/components/IconPicker';
+
+<IconPicker
+  icons={[
+    { name: 'home', label: 'Home', tags: ['house'] },
+    { name: 'search', label: 'Search' },
+  ]}
+  value={iconName}
+  onChange={setIconName}
+  renderIcon={(icon) => <span className={`ca-gov-icon-${icon.name}`} />}
+/>;
+```
+
+Each catalog entry requires a unique `name`; `label` and string-array `tags` are
+optional. Supply `renderIcon` for CSS icons, React SVG components, or another
+preview representation. The consuming project owns the catalog and loads any
+needed icon stylesheet. Set `disabled` to disable editing and `label` to customize
+the picker's legend. Search matches names, labels, and tags.
+
+### Visual Icon Picker control
+
+Configure the local catalog file once in the consumer's `storybook.config.js`.
+Relative paths resolve from the directory containing that config. Every Icon
+Picker uses this shared catalog, including popped-out Controls and static builds.
+
+```js
+export default {
+  iconSelection: './src/icon-library/selection.json',
+};
+```
+
+Storybook reads and validates the file at startup/build time and embeds the
+picker's icon data in the manager. No browser URL or `main.staticDirs` entry is
+needed. Restart Storybook after changing the catalog. In Attribute Builder,
+choose **Icon Picker** and the **String** value type; no per-attribute catalog
+is needed.
+
+```json
+{
+  "headingIcon": {
+    "label": "Heading Icon",
+    "description": "Choose a heading icon.",
+    "type": "string",
+    "control": "icon"
+  }
+}
+```
+
+The visual picker renders in Controls alongside the other fields and stores the
+icon name. Its previews use SVG paths from the supplied IcoMoon `selection.json`,
+so no icon font is required in the manager or popout. Catalog loading/validation
+errors stop startup/build with the configured file path; a missing configuration
+appears in the field. Controls uses the icon-aware renderer only for
+stories containing icon fields; other stories keep the native renderer. The
+icon-aware renderer keeps field priority, conditions, categories, native controls,
+and reset/update/create-story actions, but renders its own section layout.
+The icon control is available in static Storybook builds as well.
+
 ### npm 12 install scripts
 
 npm 12 blocks dependency install scripts unless the project explicitly allows
@@ -100,7 +166,9 @@ panel splitting and normal preview behavior remain available.
 ### Options
 
 With the bridge, place these options under `caweb`; its `rootDir` is determined
-by the root config's location.
+by the root config's location. The shared `iconSelection` file path belongs at the
+top level alongside `main` and `preview`. The nested `caweb.iconSelection` form
+is also accepted; the top-level value takes precedence.
 
 | Option | Default |
 | --- | --- |
@@ -114,6 +182,11 @@ by the root config's location.
 | `builders` | `{ attributes: true, elements: true, scss: true, split: true }` |
 | `defaultDirs` | Optional manager defaults such as `{ attributes: 'src/components/example', scss: 'src/components/example' }`. |
 | `docs` | `true`; set to `false` to omit the docs addon. |
+
+Top-level `iconSelection` is the optional local file path of the shared IcoMoon
+`selection.json` catalog used by all Icon Picker controls. Relative paths resolve
+from the root config's directory; absolute paths within the project are also
+accepted.
 
 Paths cannot escape `rootDir`, and an installed `node_modules` directory cannot
 be used as the consumer root. Disable `scss` when a project does not use the

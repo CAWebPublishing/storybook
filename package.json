@@ -10,6 +10,7 @@
     "./preset.js": "./build/preset.js",
     "./preview": "./build/preview.js",
     "./components/HtmlInclude": "./build/components/HtmlInclude.js",
+    "./components/IconPicker": "./build/components/IconPicker.js",
     "./middleware": "./build/middleware.js",
     "./config": "./build/config.js",
     "./schema": "./build/schema/attributes.js",

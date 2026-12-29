@@ -117,6 +117,10 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
       );
     }
 
+    if ((typeof config.control === 'string' ? config.control : config.control?.type) === 'icon') {
+      if (config.type !== 'string') errors.push(`${rel} -> "${key}": Icon Picker requires type "string"`);
+    }
+
     if (config.labels !== undefined && !Array.isArray(config.options)) {
       errors.push(`${rel} -> "${key}": "labels" requires "options" array`);
     }

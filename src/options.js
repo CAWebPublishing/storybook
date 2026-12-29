@@ -30,6 +30,11 @@ export function resolveProjectOptions(options = {}) {
     throw new Error('storyRoots must be an array of project directories.');
   }
   const srcDir = resolve(options.srcDir ?? 'src');
+  if (options.iconSelection !== undefined &&
+      (typeof options.iconSelection !== 'string' || !options.iconSelection.trim() ||
+       /^[a-z][a-z\d+.-]*:\/\//i.test(options.iconSelection))) {
+    throw new Error('iconSelection must be a nonempty local selection.json file path.');
+  }
   return {
     rootDir,
     srcDir,
@@ -37,6 +42,7 @@ export function resolveProjectOptions(options = {}) {
     storyRoots: storyRoots.map(resolve),
     entry: resolve(options.entry ?? path.join(srcDir, 'styles/index.scss')),
     schemaPath: resolve(options.schemaPath ?? 'schemas/attributes.schema.json'),
+    iconSelection: options.iconSelection === undefined ? undefined : resolve(options.iconSelection),
     loadPaths: [path.join(srcDir, 'styles'), path.join(rootDir, 'node_modules'),
       ...(options.loadPaths ?? []).map(resolve)],
     assetRoots: [srcDir, path.join(rootDir, 'node_modules')],

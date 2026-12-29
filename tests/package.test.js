@@ -143,7 +143,7 @@ test('the preset exposes compiled browser entries and omits filesystem builders 
   assert.ok(addons().every((entry) => fs.existsSync(entry)));
   const development = managerEntries();
   const production = managerEntries([], { configType: 'PRODUCTION' });
-  assert.equal(production.length, 2);
+  assert.equal(production.length, 3);
   assert.ok(production.every((entry) => !/(attribute|element|scss)-builder/.test(entry)));
   for (const entry of [...development, ...previewAnnotations()]) {
     const code = fs.readFileSync(entry, 'utf8');
@@ -152,7 +152,7 @@ test('the preset exposes compiled browser entries and omits filesystem builders 
   }
   const preview = fs.readFileSync(previewAnnotations()[0], 'utf8');
   assert.match(preview, /import \* as \w+ from ["']storybook\/preview-api["']/);
-  assert.equal(managerEntries([], { builders: { attributes: false, elements: false, scss: false, split: false } }).length, 1);
+  assert.equal(managerEntries([], { builders: { attributes: false, elements: false, scss: false, split: false } }).length, 2);
   assert.match(managerHead('', {
     rootDir: process.cwd(), roots: ['components'], defaultDirs: { attributes: 'components/demo' },
   }), /"roots":\["components"\],"entry":"src\/styles\/index\.scss"/);
