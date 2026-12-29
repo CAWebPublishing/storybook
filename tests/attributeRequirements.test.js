@@ -30,6 +30,109 @@ test('generated and checked-in schemas require nonblank keys, labels, and descri
       assert.equal(new RegExp(constraint.pattern).test('valid'), true);
     }
     assert.equal(schema.properties.attrs.type, 'object');
+    assert.deepEqual(schema.properties.attrs.properties.active, { type: 'boolean', default: true });
+    assert.deepEqual(schema.properties.attrs.properties.d4, { type: 'string' });
+    assert.equal(schema.additionalProperties.properties.attrs.properties.active, undefined);
+    assert.equal(schema.additionalProperties.properties.attrs.properties.d4, undefined);
+  }
+});
+
+test('root active state moves story titles transactionally and restores them on reactivation and undo', async (t) => {
+  const { registerAttributesMiddleware } = await import('../src/utils/attributesApi.js');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-deprecated-story-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'src/components/card');
+  fs.mkdirSync(dir, { recursive: true });
+  const attrsPath = path.join(dir, 'attributes.json');
+  const story = path.join(dir, 'card.stories.jsx');
+  const second = path.join(dir, 'card-extra.stories.tsx');
+  fs.writeFileSync(attrsPath, '{"attrs":{"id":"card"}}\n');
+  const source = "export default { title: 'Components/Card', component: Card };\n";
+  const typed = 'const meta = { title: "Components/Groups/Card" } satisfies Meta;\nexport default meta;\n';
+  fs.writeFileSync(story, source);
+  fs.writeFileSync(second, typed);
+  const routes = {};
+  registerAttributesMiddleware(Object.fromEntries(['get', 'post', 'put', 'delete'].map((method) =>
+    [method, (url, handler) => { routes[`${method} ${url}`] = handler; }])), { rootDir: root });
+  /** Send a root-attribute request through the middleware. */
+  const request = async (method, route, body) => {
+    let payload;
+    const response = { setHeader() {}, end(value) { payload = JSON.parse(value); } };
+    await routes[`${method} ${route}`](Readable.from([JSON.stringify({ componentDir: dir, ...body })]), response);
+    return { status: response.statusCode, payload };
+  };
+  const post = (rootAttrs) => request('post', '/__caweb/attributes', { rootAttrs });
+  assert.equal((await post({ active: 'false' })).status, 400);
+  assert.equal((await post({ d4: 123 })).status, 400);
+  const savedD4 = await post({ id: 'card', d4: 'et_pb_ca_card' });
+  assert.equal(savedD4.status, 200);
+  assert.equal(savedD4.payload.attributes.attrs.d4, 'et_pb_ca_card');
+  assert.deepEqual(validateAttributesFile(attrsPath), []);
+  assert.equal((await request('post', '/__caweb/attributes', {
+    key: 'other', definition: { label: 'Other', description: 'Other', attrs: { d4: 'shortcode' } },
+  })).status, 400);
+  assert.equal(fs.readFileSync(story, 'utf8'), source);
+  assert.equal((await request('post', '/__caweb/attributes', {
+    key: 'other', definition: { label: 'Other', description: 'Other', attrs: { active: false } },
+  })).status, 400);
+  const inactive = await post({ id: 'card', active: false });
+  assert.equal(inactive.status, 200);
+  assert.deepEqual(inactive.payload.storyTitleUpdates.toSorted((a, b) => a.file.localeCompare(b.file)), [
+    { file: 'src/components/card/card-extra.stories.tsx', oldTitle: 'Components/Groups/Card', newTitle: 'Components/Groups/Deprecated/Card' },
+    { file: 'src/components/card/card.stories.jsx', oldTitle: 'Components/Card', newTitle: 'Components/Deprecated/Card' },
+  ]);
+  assert.equal(fs.readFileSync(story, 'utf8'), source.replace('Components/Card', 'Components/Deprecated/Card'));
+  assert.equal(fs.readFileSync(second, 'utf8'), typed.replace('Groups/Card', 'Groups/Deprecated/Card'));
+  assert.deepEqual(validateAttributesFile(attrsPath), []);
+  const unchanged = await post({ id: 'card', active: false });
+  assert.equal(unchanged.status, 200);
+  assert.deepEqual(unchanged.payload.storyTitleUpdates, []);
+  assert.equal(fs.readFileSync(story, 'utf8'), source.replace('Components/Card', 'Components/Deprecated/Card'));
+  const active = await post({ id: 'card' });
+  assert.equal(active.status, 200);
+  assert.equal(active.payload.storyTitleUpdates.find((item) => item.file.endsWith('/card.stories.jsx')).newTitle, 'Components/Card');
+  assert.equal(fs.readFileSync(story, 'utf8'), source);
+  assert.equal(fs.readFileSync(second, 'utf8'), typed);
+  assert.equal((await post({ active: false })).status, 200);
+  const deleted = await request('delete', '/__caweb/attributes', { key: 'attrs' });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.payload.storyTitleUpdates.find((item) => item.file.endsWith('/card.stories.jsx')).newTitle, 'Components/Card');
+  assert.equal(fs.readFileSync(story, 'utf8'), source);
+  const restored = await request('post', '/__caweb/attributes/restore', { restoreToken: deleted.payload.restoreToken });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.payload.storyTitleUpdates.find((item) => item.file.endsWith('/card.stories.jsx')).newTitle, 'Components/Deprecated/Card');
+  assert.equal(fs.readFileSync(story, 'utf8'), source.replace('Components/Card', 'Components/Deprecated/Card'));
+  const before = fs.readFileSync(attrsPath, 'utf8');
+  fs.writeFileSync(second, 'export default { title: getTitle() };\n');
+  const failed = await post({ active: true });
+  assert.equal(failed.status, 409);
+  assert.match(failed.payload.error, /static default-export title/);
+  assert.equal(fs.readFileSync(attrsPath, 'utf8'), before);
+  assert.equal(fs.readFileSync(story, 'utf8'), source.replace('Components/Card', 'Components/Deprecated/Card'));
+  fs.writeFileSync(attrsPath, JSON.stringify({ attrs: { active: 'no' } }));
+  assert.match(validateAttributesFile(attrsPath)[0], /active.*boolean/);
+  fs.writeFileSync(attrsPath, JSON.stringify({ attrs: { d4: false } }));
+  assert.match(validateAttributesFile(attrsPath)[0], /d4.*string/);
+  fs.writeFileSync(attrsPath, JSON.stringify({ item: { label: 'Item', description: 'Item', attrs: { d4: 'shortcode' } } }));
+  assert.match(validateAttributesFile(attrsPath)[0], /Unknown.*d4/);
+  fs.writeFileSync(attrsPath, JSON.stringify({ item: { label: 'Item', description: 'Item', attrs: { active: false } } }));
+  assert.match(validateAttributesFile(attrsPath)[0], /Unknown.*active/);
+});
+
+test('inactive state requires local stories with safely editable titles', async (t) => {
+  const { prepareStoryDeprecation } = await import('../src/utils/storyDeprecation.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-deprecated-empty-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.throws(() => prepareStoryDeprecation(dir, false), /No story files/);
+  const file = path.join(dir, 'example.stories.js');
+  for (const source of [
+    'export default { title: value };',
+    "export default { title: 'Examples/Item', ...other };",
+    "export default { title: 'Examples/Item', title: 'Examples/Other' };",
+  ]) {
+    fs.writeFileSync(file, source);
+    assert.throws(() => prepareStoryDeprecation(dir, false), /Cannot safely update/);
+    assert.equal(fs.readFileSync(file, 'utf8'), source);
   }
 });
 

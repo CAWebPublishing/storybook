@@ -70,6 +70,8 @@ export function isBooleanDefaultField(form) {
 export function slugSegment(value = '') {
   return value
     .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
@@ -79,7 +81,9 @@ export function slugSegment(value = '') {
 export function guessDirFromTitle(title = '') {
   const options = globalThis.__CAWEB_STORYBOOK_OPTIONS__;
   const roots = options?.roots ?? ['src/components', 'src/semantics'];
-  const parts = title.split('/').map(slugSegment).filter(Boolean);
+  const segments = title.split('/');
+  if (segments.length > 1 && segments.at(-2) === 'Deprecated') segments.splice(-2, 1);
+  const parts = segments.map(slugSegment).filter(Boolean);
   if (parts[0] === 'components' && parts[1]) {
     return `${roots[0]}/${parts[1]}`;
   }
@@ -183,6 +187,8 @@ export function createEmptyForm(
     attrsClassnamesText: '',
     attrsId: '',
     attrsStyleText: '',
+    attrsActive: true,
+    attrsD4: '',
     ifArg: '',
     ifOperator: f.ifOperator?.default ?? 'eq',
     ifValueText: '',
@@ -217,17 +223,24 @@ export function rootAttrsToForm(rootAttrs, defaultCategory) {
     attrsClassnamesText: formatClassnames(a.classnames),
     attrsId: typeof a.id === 'string' ? a.id : '',
     attrsStyleText: a.style ? JSON.stringify(a.style, null, 2) : '',
+    attrsActive: a.active !== false,
+    attrsActiveExplicit: Object.hasOwn(a, 'active'),
+    attrsD4: typeof a.d4 === 'string' ? a.d4 : '',
   };
 }
 
 /** Convert the root-attrs form fields back into an attrs object. */
 export function formToRootAttrs(form) {
-  return parseAttrsFields(
+  const attrs = parseAttrsFields(
     form.attrsClassnamesText,
     form.attrsId,
     form.attrsStyleText,
     'attrs'
   );
+  const result = { ...attrs };
+  if (form.attrsActive === false || form.attrsActiveExplicit) result.active = form.attrsActive;
+  if (form.attrsD4.trim()) result.d4 = form.attrsD4.trim();
+  return Object.keys(result).length ? result : null;
 }
 
 /** Convert saved attribute metadata and its default into editable form fields. */

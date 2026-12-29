@@ -197,6 +197,11 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     }],
   }];
   const deleted = new Map();
+  const requests = [];
+  const navigated = [];
+  let index;
+  let refreshIndex = async () => {};
+  let attributeResponse;
   const story = { id: `${builder}-story`, title: 'Components/Card', type: 'story', args: {}, argTypes: {} };
   const api = {
     getCurrentStoryData: () => story,
@@ -204,12 +209,20 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     updateStory: (_id, update) => Object.assign(story, update),
     updateStoryArgs: (_story, updates) => Object.assign(story.args, updates),
     emit: (...args) => channel.emit(...args),
+    getIndex: () => index,
+    fetchIndex: () => refreshIndex(),
+    selectStory: (id) => navigated.push(id),
   };
   const response = (data) => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => data });
   const fetch = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : {};
+    requests.push({ url, method: options.method, body });
     if (url.startsWith('/__caweb/scss')) {
       return response({ source: '.card {}', revision: 'revision' });
+    }
+    if (url.startsWith('/__caweb/attributes') && attributeResponse && options.method) {
+      const override = attributeResponse(url, options.method, body);
+      if (override) return response(override);
     }
     if (url === '/__caweb/attributes/restore') {
       const saved = deleted.get(body.restoreToken);
@@ -291,7 +304,10 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     throw new Error(`Unexpected dependency: ${name}`);
   };
   const storage = new Map();
-  const window = { sessionStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) } };
+  const window = {
+    location: { search: `?path=/story/${story.id}` },
+    sessionStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+  };
   const module = { exports: {} };
   Function('require', 'module', 'exports', 'fetch', 'window', result.outputFiles[0].text)(
     require, module, module.exports, fetch, window
@@ -342,6 +358,12 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     setAttributes: (value) => { attributes = value; defaults = {}; },
     getElements: () => elements,
     getStory: () => story,
+    setIndex: (value) => { index = value; },
+    setRefreshIndex: (value) => { refreshIndex = value; },
+    setAttributeResponse: (value) => { attributeResponse = value; },
+    location: window.location,
+    navigated,
+    requests,
     channel,
     updateArgs: (updates) => {
       story.args = { ...story.args, ...updates };
@@ -386,6 +408,130 @@ test('Attribute Builder category edits immediately update Controls metadata', as
   section().props.update('category', '');
   app.flush();
   assert.equal(app.getStory().argTypes.title.table.category, '');
+});
+
+test('builders target kebab-case component directories from PascalCase story titles', async () => {
+  for (const builder of ['attribute', 'element', 'scss']) {
+    const app = await createHarness(builder);
+    app.getStory().title = 'Components/FullwidthPanel';
+    const instance = app.mount();
+    await app.settle();
+    assert.ok(app.find(instance, (node) => node.type === 'input' &&
+      node.props.value === 'src/components/fullwidth-panel').length, builder);
+    if (builder !== 'attribute') continue;
+    app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '__root_attrs__' } });
+    app.flush();
+    assert.equal(app.find(instance, (node) => node.type?.name === 'HtmlAttrsSection')[0].props.componentDir,
+      'src/components/fullwidth-panel');
+    app.find(instance, (node) => node.type === 'input' && node.props.type === 'checkbox')[0]
+      .props.onChange({ target: { checked: false } });
+    app.flush();
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    assert.deepEqual(app.requests.filter((request) => request.url === '/__caweb/attributes' && request.method === 'POST').at(-1).body,
+      { componentDir: 'src/components/fullwidth-panel', rootAttrs: { active: false } });
+  }
+});
+
+test('root title updates follow the same indexed story without overriding user navigation', async () => {
+  for (const scenario of ['deactivate', 'reactivate', 'delayed-index', 'custom-id', 'other-file', 'user-navigated']) {
+    const app = await createHarness('attribute');
+    const oldTitle = scenario === 'reactivate' ? 'Components/Deprecated/Card' : 'Components/Card';
+    const newTitle = scenario === 'reactivate' ? 'Components/Card' : 'Components/Deprecated/Card';
+    app.getStory().title = oldTitle;
+    const entry = {
+      id: 'attribute-story', type: 'story', title: oldTitle,
+      importPath: './src/components/card/card.stories.jsx', exportName: 'Secondary', name: 'Secondary',
+    };
+    const next = { ...entry, id: scenario === 'custom-id' ? entry.id : 'new-story-id', title: newTitle };
+    app.setIndex({ entries: { [entry.id]: entry } });
+    let refreshes = 0;
+    app.setRefreshIndex(async () => {
+      refreshes += 1;
+      if (scenario === 'user-navigated') app.location.search = '?path=/story/other-story';
+      if (scenario === 'delayed-index' && refreshes === 1) return;
+      app.setIndex({ entries: { [next.id]: next, 'another-story': { ...next, id: 'another-story', exportName: 'Primary' } } });
+    });
+    app.setAttributeResponse((url, method) => url === '/__caweb/attributes' && method === 'POST' ? {
+      attributes: { attrs: { active: scenario === 'reactivate' } }, defaults: {}, order: [],
+      storyTitleUpdates: [{
+        file: scenario === 'other-file' ? 'src/components/other/other.stories.jsx' : 'src/components/card/card.stories.jsx',
+        oldTitle, newTitle,
+      }],
+    } : null);
+    const instance = app.mount();
+    await app.settle();
+    app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '__root_attrs__' } });
+    app.flush();
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    assert.deepEqual(app.navigated, ['deactivate', 'reactivate', 'delayed-index'].includes(scenario) ? ['new-story-id'] : [], scenario);
+    assert.equal(refreshes, scenario === 'other-file' ? 0 : scenario === 'delayed-index' ? 2 : 1, scenario);
+  }
+});
+
+test('deleting and undoing inactive root attrs follow the rewritten story', async () => {
+  const app = await createHarness('attribute');
+  app.setAttributes({ attrs: { active: false } });
+  const story = app.getStory();
+  story.title = 'Components/Deprecated/Card';
+  const entry = {
+    id: story.id, type: 'story', title: story.title,
+    importPath: './src/components/card/card.stories.jsx', exportName: 'Default', name: 'Default',
+  };
+  app.setIndex({ entries: { [entry.id]: entry } });
+  let next = { ...entry, id: 'active-story', title: 'Components/Card' };
+  app.setRefreshIndex(async () => app.setIndex({ entries: { [next.id]: next } }));
+  app.setAttributeResponse((url, method) => {
+    if (url === '/__caweb/attributes' && method === 'DELETE') return {
+      attributes: {}, defaults: {}, order: [], restoreToken: 'root-token', updatedStories: [entry.importPath],
+      storyTitleUpdates: [{ file: entry.importPath.slice(2), oldTitle: entry.title, newTitle: next.title }],
+    };
+    if (url === '/__caweb/attributes/restore') return {
+      attributes: { attrs: { active: false } }, defaults: {}, order: [],
+      storyTitleUpdates: [{ file: entry.importPath.slice(2), oldTitle: 'Components/Card', newTitle: entry.title }],
+    };
+    return null;
+  });
+  const instance = app.mount();
+  await app.settle();
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '__root_attrs__' } });
+  app.flush();
+  await app.button(instance, 'Delete').props.onClick();
+  assert.deepEqual(app.navigated, ['active-story']);
+  Object.assign(story, next);
+  app.location.search = '?path=/story/active-story';
+  next = { ...entry, id: 'restored-story' };
+  await app.settle();
+  await app.button(instance, 'Undo Delete').props.onClick();
+  assert.deepEqual(app.navigated, ['active-story', 'restored-story']);
+});
+
+test('root active toggle appears beside Regenerate Schema and updates the root draft', async () => {
+  const app = await createHarness('attribute');
+  const instance = app.mount();
+  await app.settle();
+  const toggle = () => app.find(instance, (node) => node.type === 'input' &&
+    node.props.type === 'checkbox')[0];
+  assert.equal(toggle(), undefined);
+  app.setAttributes({ attrs: { id: 'card' } });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '__root_attrs__' } });
+  app.flush();
+  const toolbar = app.find(instance, (node) => node.type === 'div' && Array.isArray(node.props.children) &&
+    node.props.children.some((child) => child?.type === 'button' && child.props.children === 'Regenerate Schema'))[0];
+  const buttonIndex = toolbar.props.children.findIndex((child) => child?.props?.children === 'Regenerate Schema');
+  const label = toolbar.props.children[buttonIndex + 1];
+  assert.equal(label.type, 'label');
+  assert.equal(label.props.children[1], 'Active');
+  assert.equal(toggle().props.checked, true);
+  toggle().props.onChange({ target: { checked: false } });
+  app.flush();
+  assert.equal(toggle().props.checked, false);
+  assert.deepEqual(JSON.parse(app.find(instance, (node) => node.type === 'pre')[0].props.children),
+    { attrs: { id: 'card', active: false } });
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '' } });
+  app.flush();
+  assert.equal(toggle(), undefined);
 });
 
 test('Attribute Builder resolves root templates as Controls change while preserving generated JSON', async () => {

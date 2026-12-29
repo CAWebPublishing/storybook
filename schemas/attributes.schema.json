@@ -10,6 +10,13 @@
     "attrs": {
       "type": "object",
       "properties": {
+        "active": {
+          "type": "boolean",
+          "default": true
+        },
+        "d4": {
+          "type": "string"
+        },
         "classnames": {
           "oneOf": [
             {

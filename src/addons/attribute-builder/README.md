@@ -86,6 +86,25 @@ its priority; Controls continue to sort by priority. Choose **Custom target arg*
 to enter a value outside that list.
 New attributes start with an empty key and a placeholder.
 
+When editing root attrs, the **Active** checkbox appears beside **Regenerate
+Schema** and is enabled by default when `active` is absent. Saving it unchecked
+stores `"active": false` and rewrites local story
+titles from `Components/Card` to `Components/Deprecated/Card`; reactivating or
+deleting root attrs restores the titles. Title updates require static titles in
+the component directory's story files; unsupported titles block the save.
+Editing `attributes.json` directly does not rewrite stories; save root attrs in
+the builder to apply an inactive state. Changing titles also changes Storybook
+story IDs and links. After a successful title update, the builder follows the
+current story to its new URL once Storybook has refreshed its index. Existing
+bookmarks and links to the old story ID do not redirect.
+The shared preset sorts deprecated entries after active entries, placing the
+Deprecated group last among its siblings in the sidebar.
+
+Root attrs also accepts an optional **attrs.d4** string for the Divi 4
+shortcode. The field suggests a shortcode based on the target directory; the
+placeholder is not saved unless entered. Clearing the field removes it from
+the saved root attrs.
+
 Valid input is pretty-printed with two-space indentation when the field loses
 focus. Typing is not interrupted; invalid input remains editable with an inline error.
 
@@ -114,7 +133,7 @@ deleting the attribute. See [Element Builder](../element-builder/README.md#condi
 for output and style precedence details.
 
 **Icon Picker** stores a string icon name and provides a searchable visual picker
-in Controls. Configure top-level `iconSelection` once in the consumer's
+in Controls. Configure `caweb.iconSelection` once in the consumer's
 `storybook.config.js`, for example `./src/icon-library/selection.json`, relative to
 that config's directory. The local file is embedded in Storybook; no static
 directory or browser URL is needed. All Icon Pickers share this catalog; individual

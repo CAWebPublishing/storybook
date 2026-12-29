@@ -6,6 +6,7 @@ import { validateClassnames } from './classnameRules.js';
 import { validateStyle } from './interpolation.js';
 import { validateAttributeRequirements } from './attributeRequirements.js';
 import { prepareStoryAttributeCleanup } from './storyAttributeCleanup.js';
+import { prepareStoryDeprecation } from './storyDeprecation.js';
 import { resolveProjectOptions } from '../options.js';
 import { generateAttributesSchema } from '../schema/attributes.js';
 
@@ -170,9 +171,15 @@ function validateAttrsObject(attrs, { root = false, attributeKeys } = {}) {
     return 'attrs must be an object.';
   }
   for (const k of Object.keys(attrs)) {
-    if (!VALID_ATTRS_KEYS.has(k)) {
-      return `Unsupported attrs key: "${k}" (allowed: classnames, id, style).`;
+    if (!VALID_ATTRS_KEYS.has(k) && !(root && (k === 'active' || k === 'd4'))) {
+      return `Unsupported attrs key: "${k}" (allowed: ${root ? 'active, d4, ' : ''}classnames, id, style).`;
     }
+  }
+  if (root && attrs.active !== undefined && typeof attrs.active !== 'boolean') {
+    return 'attrs.active must be a boolean.';
+  }
+  if (root && attrs.d4 !== undefined && typeof attrs.d4 !== 'string') {
+    return 'attrs.d4 must be a string.';
   }
   if (attrs.classnames !== undefined) {
     const error = validateClassnames(attrs.classnames, { root });
@@ -289,6 +296,15 @@ function validateDefinition(key, definition, attributeKeys) {
   return null;
 }
 
+/** Describe title changes without exposing story file contents. */
+function storyTitleUpdates(changes, rootDir, reverse = false) {
+  return changes.filter((change) => change.oldTitle && change.newTitle).map((change) => ({
+    file: path.relative(rootDir, change.path).split(path.sep).join('/'),
+    oldTitle: reverse ? change.newTitle : change.oldTitle,
+    newTitle: reverse ? change.oldTitle : change.newTitle,
+  }));
+}
+
 /**
  * Register the attribute CRUD, restore, ordering, and schema endpoints.
  * @param {object} app Storybook middleware router.
@@ -349,10 +365,11 @@ export function registerAttributesMiddleware(app, options = {}) {
 
       const attrsPath = path.join(dir, 'attributes.json');
       const defaultsPath = path.join(dir, 'default-attributes.json');
-      const { data: attrs, order: storedOrder } = readOrderedJsonFile(attrsPath);
+      const { data: attrs, order: storedOrder, original: originalAttrs } = readOrderedJsonFile(attrsPath);
       const defaults = readJsonFile(defaultsPath);
 
       if (rootAttrs !== undefined) {
+        const wasActive = attrs.attrs?.active !== false;
         if (rootAttrs === null) {
           delete attrs.attrs;
         } else {
@@ -367,8 +384,24 @@ export function registerAttributesMiddleware(app, options = {}) {
           attrs.attrs = rootAttrs;
         }
         const order = getStoredOrder(attrs, storedOrder, { pinAttrsFirst: true });
-        writeOrderedJsonFile(attrsPath, attrs, order);
-        sendJson(res, 200, { ok: true, key: 'attrs', attributes: attrs, defaults, order: order.filter((item) => item !== 'attrs') });
+        const active = attrs.attrs?.active !== false;
+        let storyChanges = [];
+        if (!active || active !== wasActive) {
+          try { storyChanges = prepareStoryDeprecation(dir, active); }
+          catch (error) {
+            sendJson(res, 409, { error: error.message });
+            return;
+          }
+        }
+        fs.mkdirSync(dir, { recursive: true });
+        applyDeletionChanges([
+          ...storyChanges,
+          { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, order) },
+        ]);
+        sendJson(res, 200, {
+          ok: true, key: 'attrs', attributes: attrs, defaults, order: order.filter((item) => item !== 'attrs'),
+          storyTitleUpdates: storyTitleUpdates(storyChanges, rootDir),
+        });
         return;
       }
 
@@ -494,7 +527,9 @@ export function registerAttributesMiddleware(app, options = {}) {
       const defaultValue = defaults[key];
       let storyChanges;
       try {
-        storyChanges = isRoot ? [] : prepareStoryAttributeCleanup(dir, storyRoots, key, options);
+        storyChanges = isRoot
+          ? (definition?.active === false ? prepareStoryDeprecation(dir, true) : [])
+          : prepareStoryAttributeCleanup(dir, storyRoots, key, options);
       } catch (error) {
         sendJson(res, 409, { error: error.message });
         return;
@@ -518,6 +553,7 @@ export function registerAttributesMiddleware(app, options = {}) {
         ok: true, attributes: attrs, defaults, order: nextOrder.filter((item) => item !== 'attrs'),
         restoreToken,
         updatedStories: storyChanges.map((change) => path.relative(rootDir, change.path)),
+        storyTitleUpdates: storyTitleUpdates(storyChanges, rootDir),
       });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
@@ -571,7 +607,10 @@ export function registerAttributesMiddleware(app, options = {}) {
         ...(hasDefault ? [{ path: defaultsPath, original: originalDefaults, content: formatOrderedJsonFile(defaults, restoredOrder) }] : []),
       ]);
       deletedAttributes.delete(restoreToken);
-      sendJson(res, 200, { ok: true, key, attributes: attrs, defaults, order: restoredOrder.filter((item) => item !== 'attrs') });
+      sendJson(res, 200, {
+        ok: true, key, attributes: attrs, defaults, order: restoredOrder.filter((item) => item !== 'attrs'),
+        storyTitleUpdates: storyTitleUpdates(storyChanges, rootDir, true),
+      });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
     }

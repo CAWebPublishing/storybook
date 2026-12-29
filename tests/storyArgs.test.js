@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { parseAsync, transformAsync } from '@babel/core';
 import { STORY_ARGS_UPDATED, STORY_PREPARED } from 'storybook/internal/core-events';
 import { includeConditionalArg } from 'storybook/internal/csf';
+import { StoryIndexGenerator } from 'storybook/internal/core-server';
+import { loadAllPresets } from 'storybook/internal/common';
+import { fileURLToPath } from 'node:url';
 import { applyPriorityOrder, buildArgTypes as buildSourceArgTypes } from '../src/utils/buildArgTypes.js';
 import { previewHtml, previewJsx } from '@caweb/storybook/addons/element-builder/treeModel.js';
 import { clearControlsPreview, refreshControlsPreview, saveControlsStory, sendControlsPreview, updateControlsPreview } from '@caweb/storybook/addons/attribute-builder/controlsPreview.js';
@@ -22,6 +27,41 @@ function findAstNode(node, predicate) {
     }
   }
 }
+
+test('Storybook indexes deprecated components last while retaining existing story sort rules', async (t) => {
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-story-sort-'));
+  t.after(() => fs.rmSync(configDir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(configDir, 'main.mjs'),
+    'export const storySorts = (existing) => [...existing, (a, b) => b.title.localeCompare(a.title)];\n');
+  const presets = await loadAllPresets({
+    configDir, configType: 'DEVELOPMENT', isCritical: true,
+    corePresets: [{ name: fileURLToPath(new URL('../src/preset.js', import.meta.url)), options: { docs: false } }],
+  });
+  const entries = [
+    { id: 'old-docs', title: 'Components/Deprecated/Panel', name: 'Docs', type: 'docs' },
+    { id: 'alpha', title: 'Components/Alpha', name: 'Default', type: 'story' },
+    { id: 'old-story', title: 'Components/Deprecated/Panel', name: 'Default', type: 'story' },
+    { id: 'zulu', title: 'Components/Zulu', name: 'Default', type: 'story' },
+    { id: 'named-deprecated', title: 'Components/Deprecated', name: 'Default', type: 'story' },
+    { id: 'semantic-old', title: 'Semantics/Footer/Deprecated/Widget', name: 'Default', type: 'story' },
+    { id: 'semantic', title: 'Semantics/Footer/Links', name: 'Default', type: 'story' },
+  ];
+  const generator = new StoryIndexGenerator([], {
+    workingDir: process.cwd(), configDir: process.cwd(), indexers: [], docs: {},
+    storySorts: await presets.apply('storySorts', []),
+  });
+  const files = entries.map((entry) => ({
+    absolutePath: `/${entry.id}.stories.js`,
+    extracted: {
+      type: 'stories',
+      entries: [{ ...entry, importPath: `./${entry.id}.stories.js`, extra: { stats: {} } }],
+    },
+  }));
+  const { storyIndex } = await generator.buildIndex(files, []);
+  assert.deepEqual(Object.keys(storyIndex.entries), [
+    'semantic', 'zulu', 'named-deprecated', 'alpha', 'semantic-old', 'old-docs', 'old-story',
+  ]);
+});
 
 test('Controls keeps category and row priorities when conditional fields are toggled', async () => {
   const commonSource = fs.readFileSync(new URL('../node_modules/storybook/dist/core-server/presets/common-manager.js', import.meta.url), 'utf8');
@@ -297,6 +337,12 @@ test('attribute choices follow stored position independently of priority', async
   const moduleSource = source.replace("import builderConfig from './builder.json';", `const builderConfig = ${config};`)
     .replace("'../../utils/interpolation.js'", JSON.stringify(new URL('../src/utils/interpolation.js', import.meta.url).href));
   const model = await import(`data:text/javascript,${encodeURIComponent(moduleSource)}`);
+  assert.equal(model.guessDirFromTitle('Components/Deprecated/Card'), 'src/components/card');
+  assert.equal(model.guessDirFromTitle('Semantics/Header/Deprecated/Navigation'), 'src/semantics/header/navigation');
+  assert.equal(model.guessDirFromTitle('Components/FullwidthPanel'), 'src/components/fullwidth-panel');
+  assert.equal(model.guessDirFromTitle('Components/Deprecated/FullwidthPanel'), 'src/components/fullwidth-panel');
+  assert.equal(model.guessDirFromTitle('Semantics/Header/MobileControls'), 'src/semantics/header/mobile-controls');
+  assert.equal(model.guessDirFromTitle('Components/HTMLPanel'), 'src/components/html-panel');
   const attributes = {
     1: { priority: 2 },
     2: { priority: 1 },

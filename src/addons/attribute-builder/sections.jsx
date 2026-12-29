@@ -34,7 +34,7 @@ const SECTION_FIELDS = {
     'itemField',
   ],
   divi: ['diviType', 'diviGroup', 'diviD4Name', 'diviD4Expand'],
-  attrs: ['attrsClassnamesText', 'attrsId', 'attrsStyleText'],
+  attrs: ['attrsClassnamesText', 'attrsId', 'attrsD4', 'attrsStyleText'],
 };
 
 const DEFAULT_SECTION_BY_FIELD = Object.entries(SECTION_FIELDS).reduce(
@@ -215,7 +215,7 @@ function AttributeClassnamesField({ form, update, attrKeys = [] }) {
 }
 
 /** Render the control appropriate for one configured form field. */
-function renderField(name, form, update, attrKeys = []) {
+function renderField(name, form, update, attrKeys = [], d4Placeholder) {
   const meta = fieldMeta(name);
 
   if (Array.isArray(meta.options) && meta.options.length > 0) {
@@ -464,22 +464,23 @@ function renderField(name, form, update, attrKeys = []) {
         style={inputStyle}
         value={form[name]}
         onChange={(e) => update(name, e.target.value)}
-        placeholder={meta.placeholder}
+        placeholder={name === 'attrsD4' ? d4Placeholder || meta.placeholder : meta.placeholder}
       />
     </label>
   );
 }
 
 /** Render an enabled section and its fields as a fieldset. */
-function SectionFieldset({ sectionName, form, update, attrKeys }) {
+function SectionFieldset({ sectionName, form, update, attrKeys, d4Placeholder }) {
   const sec = sectionMeta(sectionName);
   if (!sec.enabled) return null;
 
-  const fields = getOrderedSectionFields(sectionName);
+  const fields = getOrderedSectionFields(sectionName)
+    .filter((name) => name !== 'attrsD4' || form.key === ROOT_ATTRS_KEY);
   return (
     <fieldset style={fieldsetStyle}>
       <legend style={legendStyle}>{sec.legend}</legend>
-      {fields.map((name) => renderField(name, form, update, attrKeys))}
+      {fields.map((name) => renderField(name, form, update, attrKeys, d4Placeholder))}
     </fieldset>
   );
 }
@@ -524,6 +525,11 @@ export function DiviMappingSection({ form, update }) {
 }
 
 /** Render root and element HTML attribute fields. */
-export function HtmlAttrsSection({ form, update, attrKeys }) {
-  return <SectionFieldset sectionName="attrs" form={form} update={update} attrKeys={attrKeys} />;
+export function HtmlAttrsSection({ form, update, attrKeys, componentDir = '' }) {
+  const directory = componentDir.trim().replace(/[/\\]+$/, '').split(/[/\\]/).at(-1);
+  const name = directory && directory !== '.' && directory !== '..'
+    ? directory.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[-\s]+/g, '_').toLowerCase()
+    : '';
+  return <SectionFieldset sectionName="attrs" form={form} update={update} attrKeys={attrKeys}
+    d4Placeholder={name ? `et_pb_ca_${name}` : ''} />;
 }

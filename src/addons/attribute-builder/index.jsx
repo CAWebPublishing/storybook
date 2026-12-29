@@ -38,6 +38,40 @@ import {
 } from './styles.js';
 
 const ADDON_ID = 'caweb/attribute-builder';
+
+/** Capture the selected local index entry before a story file changes. */
+function captureStorySelection(api, story) {
+  if (!story?.id || story.refId) return null;
+  const entry = api.getIndex()?.entries?.[story.id];
+  return entry ? { entry, route: new URLSearchParams(window.location.search).get('path') } : null;
+}
+
+/** Follow a rewritten story after Storybook indexes its new title. */
+async function followStoryTitleUpdate(api, selection, updates) {
+  if (!selection || !Array.isArray(updates)) return '';
+  const { entry, route } = selection;
+  const importPath = entry.importPath?.replaceAll('\\', '/').replace(/^\.\//, '');
+  const update = updates.find(({ file, oldTitle }) =>
+    oldTitle === entry.title && (importPath === file || importPath?.endsWith(`/${file}`)));
+  if (!update) return '';
+  const isSameRoute = () => new URLSearchParams(window.location.search).get('path') === route;
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline && isSameRoute()) {
+    await api.fetchIndex();
+    if (!isSameRoute()) return '';
+    const matches = Object.values(api.getIndex()?.entries || {}).filter((candidate) =>
+      candidate.importPath === entry.importPath && candidate.title === update.newTitle &&
+      candidate.type === entry.type &&
+      (entry.exportName ? candidate.exportName === entry.exportName : candidate.name === entry.name));
+    if (matches.length === 1) {
+      if (matches[0].id !== entry.id) api.selectStory(matches[0].id);
+      return '';
+    }
+    if (matches.length > 1) return 'Saved, but the updated story could not be identified uniquely.';
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return isSameRoute() ? 'Saved, but Storybook did not index the updated story. Select it from the sidebar.' : '';
+}
 const PANEL_ID = `${ADDON_ID}/panel`;
 const deletedAttributesByDir = new Map();
 export { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT } from '../shared/events.js';
@@ -373,6 +407,16 @@ function AttributeBuilderPanel() {
     setForm(createNewAttributeForm(categoryOverride, attrsSource));
   }
 
+  /** Navigate only after a successful save, without mistaking navigation errors for save errors. */
+  async function followSavedStory(selection, updates) {
+    try {
+      const warning = await followStoryTitleUpdate(api, selection, updates);
+      if (warning) setStatus(warning);
+    } catch (error) {
+      setStatus(`Saved, but could not navigate to the updated story: ${error.message}`);
+    }
+  }
+
   function handleSelectAttribute(attrKey) {
     setIsDirty(false);
     setPreviewDefault(false);
@@ -437,6 +481,7 @@ function AttributeBuilderPanel() {
     try {
       if (selectedKey === ROOT_ATTRS_KEY) {
         const rootAttrs = formToRootAttrs(form);
+        const selection = captureStorySelection(api, story);
         const res = await fetch('/__caweb/attributes', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -460,6 +505,7 @@ function AttributeBuilderPanel() {
             ? `Saved root "attrs" to ${componentDir}`
             : `Removed empty root "attrs" from ${componentDir}`
         );
+        await followSavedStory(selection, data.storyTitleUpdates);
         return;
       }
 
@@ -509,6 +555,7 @@ function AttributeBuilderPanel() {
     setStatus(`Removing "${selectedKey}"...`);
     try {
       const dir = componentDir.trim();
+      const selection = selectedKey === ROOT_ATTRS_KEY ? captureStorySelection(api, story) : null;
       const res = await fetch('/__caweb/attributes', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
@@ -532,6 +579,7 @@ function AttributeBuilderPanel() {
       resetForm(nextAttrs);
       const storyCount = data.updatedStories?.length || 0;
       setStatus(`Removed "${selectedKey}" from ${dir} and updated ${storyCount} stor${storyCount === 1 ? 'y' : 'ies'}.${data.restoreToken ? '' : ' Undo unavailable; restart Storybook.'}`);
+      await followSavedStory(selection, data.storyTitleUpdates);
     } catch (error) {
       setStatus(`Error: ${error.message}`);
     }
@@ -543,6 +591,7 @@ function AttributeBuilderPanel() {
     if (!deleted || restoring) return;
     setRestoring(true);
     try {
+      const selection = deleted.key === 'attrs' ? captureStorySelection(api, story) : null;
       const res = await fetch('/__caweb/attributes/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -561,6 +610,7 @@ function AttributeBuilderPanel() {
       setExistingDefaults(data.defaults);
       emitAttributesUpdated(dir, data.attributes, data.defaults, data.order, instanceId.current);
       setStatus(`Restored "${deleted.key}" and its story overrides.`);
+      await followSavedStory(selection, data.storyTitleUpdates);
     } catch (error) {
       setStatus(`Undo error: ${error.message}`);
     } finally {
@@ -638,6 +688,11 @@ function AttributeBuilderPanel() {
         <button type="button" onClick={handleGenerateSchema}>
           Regenerate Schema
         </button>
+        {isEditingRootAttrs && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <input type="checkbox" checked={form.attrsActive !== false}
+            onChange={(event) => update('attrsActive', event.target.checked)} />
+          Active
+        </label>}
         {docsUrl && (
           <a
             href={docsUrl}
@@ -709,7 +764,7 @@ function AttributeBuilderPanel() {
       </fieldset>
 
       {isEditingRootAttrs ? (
-        <HtmlAttrsSection form={form} update={update} attrKeys={attrKeys} />
+        <HtmlAttrsSection form={form} update={update} attrKeys={attrKeys} componentDir={componentDir} />
       ) : (
         <>
           <CoreControlSection form={form} update={update} />

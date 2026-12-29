@@ -13,6 +13,15 @@ const builders = (options) => ({ attributes: true, elements: true, scss: true, s
 
 export { viteFinal };
 
+/** Place deprecated component entries after active entries while preserving other sort rules. */
+export function storySorts(existing = []) {
+  const deprecatedLast = (a, b) => {
+    const deprecated = (entry) => entry.title.split('/').at(-2)?.trim() === 'Deprecated';
+    return Number(deprecated(a)) - Number(deprecated(b));
+  };
+  return [deprecatedLast, ...existing];
+}
+
 /** Return the Storybook docs preset unless documentation is explicitly disabled. */
 export function addons(options = {}) {
   return options.docs === false ? [] : [require.resolve('@storybook/addon-docs/preset')];

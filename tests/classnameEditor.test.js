@@ -29,7 +29,7 @@ export { attributeToForm, rootAttrsToForm, formToPayload, formToRootAttrs } from
 }
 
 /** Render the editor component tree and expose controls for direct event testing. */
-function mountEditor(model, initial, attrKeys = []) {
+function mountEditor(model, initial, attrKeys = [], componentDir = '') {
   const form = initial;
   let tree;
   let components;
@@ -46,7 +46,7 @@ function mountEditor(model, initial, attrKeys = []) {
   const render = () => {
     components = [];
     tree = expand(model.HtmlAttrsSection({
-      form, attrKeys, update: (field, value) => { form[field] = value; },
+      form, attrKeys, componentDir, update: (field, value) => { form[field] = value; },
     }));
   };
   const find = (predicate) => {
@@ -93,6 +93,51 @@ test('Attribute Builder classname fields keep their reconciliation identity whil
         assert.equal(field().key, original.key);
       }
     }
+  }
+});
+
+test('root attrs preserve active defaults and explicit values', async () => {
+  const model = await loadEditor();
+  const form = model.rootAttrsToForm({ id: 'card' }, 'Content');
+  assert.equal(form.attrsActive, true);
+  assert.deepEqual(model.formToRootAttrs(form), { id: 'card' });
+  form.attrsActive = false;
+  assert.deepEqual(model.formToRootAttrs(form), { id: 'card', active: false });
+  const inactive = model.rootAttrsToForm({ id: 'card', active: false }, 'Content');
+  inactive.attrsActive = true;
+  assert.deepEqual(model.formToRootAttrs(inactive), { id: 'card', active: true });
+});
+
+test('root attrs expose and save the Divi 4 shortcode without changing individual attrs', async () => {
+  const model = await loadEditor();
+  const form = model.rootAttrsToForm({ id: 'card', d4: 'et_pb_ca_card', active: false }, 'Content');
+  const editor = mountEditor(model, form);
+  const field = () => editor.find((node) => node.type === 'input' && node.props.placeholder === 'et_pb_ca_example')[0];
+  assert.equal(field().props.value, 'et_pb_ca_card');
+  field().props.onChange({ target: { value: 'et_pb_ca_new_card' } });
+  assert.deepEqual(model.formToRootAttrs(form), { id: 'card', active: false, d4: 'et_pb_ca_new_card' });
+  form.attrsD4 = '';
+  assert.deepEqual(model.formToRootAttrs(form), { id: 'card', active: false });
+  const attribute = mountEditor(model, model.attributeToForm('title', {
+    label: 'Title', description: 'Title', type: 'string',
+  }, ''));
+  assert.equal(attribute.find((node) => node.type === 'input' && node.props.placeholder === 'et_pb_ca_example').length, 0);
+});
+
+test('root Divi shortcode placeholder follows the target directory without saving a value', async () => {
+  const model = await loadEditor();
+  for (const [componentDir, placeholder] of [
+    ['src/components/feature-panel', 'et_pb_ca_feature_panel'],
+    ['src/components/new-card/', 'et_pb_ca_new_card'],
+    ['C:\\project\\components\\ExamplePanel', 'et_pb_ca_example_panel'],
+    ['', 'et_pb_ca_example'],
+  ]) {
+    const form = model.rootAttrsToForm({}, 'Content');
+    const editor = mountEditor(model, form, [], componentDir);
+    const field = editor.find((node) => node.type === 'input' && node.props.placeholder === placeholder)[0];
+    assert.ok(field, componentDir);
+    assert.equal(field.props.value, '');
+    assert.equal(model.formToRootAttrs(form), null);
   }
 });
 

@@ -45,11 +45,17 @@ const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attrib
   }
 
   for (const prop of Object.keys(attrs)) {
-    if (!ALLOWED_ATTRS_KEYS.has(prop)) {
-      errors.push(`${contextLabel}: Unknown "attrs.${prop}" property (allowed: classnames, id, style)`);
+    if (!ALLOWED_ATTRS_KEYS.has(prop) && !(root && (prop === 'active' || prop === 'd4'))) {
+      errors.push(`${contextLabel}: Unknown "attrs.${prop}" property (allowed: ${root ? 'active, d4, ' : ''}classnames, id, style)`);
     }
   }
 
+  if (root && attrs.active !== undefined && typeof attrs.active !== 'boolean') {
+    errors.push(`${contextLabel}: "attrs.active" must be a boolean`);
+  }
+  if (root && attrs.d4 !== undefined && typeof attrs.d4 !== 'string') {
+    errors.push(`${contextLabel}: "attrs.d4" must be a string`);
+  }
   if (attrs.classnames !== undefined) {
     const error = validateClassnames(attrs.classnames, { root });
     if (error) {
@@ -248,6 +254,7 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
 const buildAttrsSchema = ({ root = false } = {}) => ({
   type: 'object',
   properties: {
+    ...(root ? { active: { type: 'boolean', default: true }, d4: { type: 'string' } } : {}),
     classnames: {
       oneOf: [
         { type: 'string', minLength: 1, pattern: '\\S' },
