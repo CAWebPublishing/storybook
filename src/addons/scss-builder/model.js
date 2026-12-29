@@ -1,6 +1,53 @@
 import scss from 'postcss-scss';
 import selectorParser from 'postcss-selector-parser';
 
+/** Validate selector syntax without evaluating Sass variables or interpolation. */
+export function validateSelector(selector) {
+  if (!selector.trim()) return 'A selector is required.';
+  try {
+    const rule = scss.parse(`${selector} {}`);
+    if (rule.nodes.length !== 1 || rule.first.type !== 'rule' || rule.first.nodes.length) {
+      throw new Error('Enter a selector, not a complete rule or declaration.');
+    }
+    const syntax = selector.replace(/#\{[^{}]*\}/g, 'caweb-interpolation');
+    // Complex interpolation needs Sass evaluation; retain its existing support.
+    if (syntax.includes('#{')) return null;
+    const parsed = selectorParser().astSync(syntax);
+    /** Check identifiers while accepting CSS escapes and non-ASCII names. */
+    const identifier = (value) => /^(?:--|-?[_a-zA-Z\u0080-\uFFFF])[_a-zA-Z0-9\u0080-\uFFFF-]*$/u
+      .test(value.replace(/\\(?:[0-9a-f]{1,6}\s?|[^\r\n\f])/gi, 'x'));
+    /** Validate each branch of a selector list, including selector-valued pseudo classes. */
+    const list = (container) => {
+      if (!container.nodes.length) throw new Error('Selector lists cannot be empty.');
+      for (const branch of container.nodes) {
+        const nodes = branch.nodes.filter((node) => node.type !== 'comment');
+        if (!nodes.length) throw new Error('Selector lists cannot contain empty selectors.');
+        if (nodes.at(-1).type === 'combinator' ||
+            nodes.some((node, index) => node.type === 'combinator' && nodes[index - 1]?.type === 'combinator')) {
+          throw new Error('A selector must not contain consecutive or trailing combinators.');
+        }
+        for (const [index, node] of nodes.entries()) {
+          const value = node.raws?.value ?? node.value;
+          const name = node.type === 'tag' && value.startsWith('%') ? value.slice(1) : value;
+          if (['class', 'id', 'tag'].includes(node.type) && !identifier(name)) {
+            throw new Error(`Invalid ${node.type} selector "${node.value}".`);
+          }
+          if (node.type === 'nesting' && index > 0 && nodes[index - 1].type !== 'combinator') {
+            throw new Error('The parent selector "&" must start a compound selector.');
+          }
+          if (node.type === 'pseudo' &&
+              /^:{1,2}(?:is|where|not|has|host|host-context|slotted|global|local)$/i.test(node.value) &&
+              (node.nodes?.length || !/^:(?:host|global|local)$/i.test(node.value))) list(node);
+        }
+      }
+    };
+    list(parsed);
+    return null;
+  } catch (error) {
+    return `Invalid selector: ${error.message}`;
+  }
+}
+
 /** Expand a simple compound selector into the nested selector chain shown by the editor. */
 function nestedSelectors(selector) {
   if (selector.includes('#{') || selector.includes('$') || selector.includes('/*')) return [selector];
@@ -68,6 +115,28 @@ function nestRule(rule) {
   formatNestedRule(outer, indent);
 }
 
+/** Describe a rule without introducing line breaks into an inline comment. */
+function ruleComment(selector) {
+  return `Styles for ${selector.replace(/\s+/g, ' ').trim()}.`;
+}
+
+/** Add a brief rule comment without replacing existing explanatory comments. */
+function commentRule(rule) {
+  const previous = rule.prev();
+  const text = ruleComment(rule.selector);
+  if (previous?.type === 'comment' && !/^scss-docs-(?:start|end)\s/.test(previous.text)) {
+    if (/^Styles for .*\.$/.test(previous.text)) {
+      previous.text = text;
+      delete previous.raws.text;
+    }
+    return;
+  }
+  const before = rule.raws.before || '';
+  const indent = before.match(/(?:^|\n)([ \t]*)$/)?.[1] || '';
+  rule.parent.insertBefore(rule, { text, raws: { before, inline: true, left: ' ', right: '' } });
+  rule.raws.before = `\n${indent}`;
+}
+
 /** Preserve whether the original final declaration used a semicolon. */
 function preserveFinalSemicolon(container, source) {
   const last = container.nodes.at(-1);
@@ -100,6 +169,8 @@ export function parseStyles(source) {
 
 /** Update an existing SCSS rule and preserve surrounding source formatting. */
 export function updateRule(source, offset, selector, declarations, sectionName) {
+  const selectorError = validateSelector(selector);
+  if (selectorError) throw new Error(selectorError);
   const root = scss.parse(source);
   let selected;
   root.walkRules((rule) => {
@@ -121,8 +192,13 @@ export function updateRule(source, offset, selector, declarations, sectionName) 
       node.important = next.important;
     }
   });
+  let insertion = selected.nodes.find((node) => node.type === 'rule' || (node.type === 'atrule' && node.nodes));
+  // Keep comments documenting nested rules with those rules.
+  while (insertion?.prev()?.type === 'comment') insertion = insertion.prev();
   for (const declaration of declarations.filter((item) => item.offset === undefined)) {
-    selected.append({ prop: declaration.property, value: declaration.value, important: declaration.important });
+    const node = { prop: declaration.property, value: declaration.value, important: declaration.important };
+    if (insertion) selected.insertBefore(insertion, node);
+    else selected.append(node);
   }
   preserveFinalSemicolon(selected, source);
   if (selected.nodes.at(-1)?.type === 'decl' && !selected.nodes.at(-1).source) {
@@ -131,7 +207,9 @@ export function updateRule(source, offset, selector, declarations, sectionName) 
   let section = selected;
   while (section.parent && section.parent.type !== 'root') section = section.parent;
   const description = section.type === 'rule' ? section.selector : `${section.name} ${section.params}`;
+  const originalParent = selected.parent;
   nestRule(selected);
+  for (let rule = selected; rule !== originalParent; rule = rule.parent) commentRule(rule);
   while (section.parent && section.parent.type !== 'root') section = section.parent;
   const result = root.toString(scss);
   scss.parse(result);
@@ -154,7 +232,7 @@ function markEditedSection(source, result, section, sectionName, description) {
     markers.some((marker) => marker.index >= end && marker[1] === 'end' && marker[2].trim() === name));
   if (!enclosed) {
     const updated = scss.parse(result);
-    const matching = updated.nodes.find((node) => node.source.start.offset === start);
+    const matching = updated.nodes[section.parent.nodes.indexOf(section)];
     if (!matching) throw new Error('Unable to mark the edited SCSS section.');
     const after = matching.source.end.offset;
     const markerDescription = description ?? (matching.type === 'rule' ? matching.selector : `${matching.name} ${matching.params}`);
@@ -175,6 +253,8 @@ export function removeRule(source, offset, sectionName) {
   const parent = selected.parent;
   let section = parent;
   while (section.parent && section.parent.type !== 'root') section = section.parent;
+  const previous = selected.prev();
+  if (previous?.type === 'comment' && previous.text === ruleComment(selected.selector)) previous.remove();
   selected.remove();
   preserveFinalSemicolon(parent, source);
   const result = root.toString(scss);
@@ -208,7 +288,8 @@ function nextSectionName(source, sectionName, description) {
 
 /** Append a documented top-level SCSS rule and normalize simple nested selectors. */
 export function addRule(source, selector, declarations, sectionName) {
-  if (!selector.trim()) throw new Error('A selector is required.');
+  const selectorError = validateSelector(selector);
+  if (selectorError) throw new Error(selectorError);
   if (declarations.some(({ property, value }) => !property.trim() || !value.trim())) {
     throw new Error('Each declaration needs a property and a value.');
   }
@@ -218,6 +299,7 @@ export function addRule(source, selector, declarations, sectionName) {
   const addition = `// scss-docs-start ${name}\n${selector} {\n${body}${body ? '\n' : ''}}\n// scss-docs-end ${name}\n`;
   const added = scss.parse(addition);
   nestRule(added.nodes.find((node) => node.type === 'rule'));
+  added.walkRules(commentRule);
   const result = `${source}${source && !source.endsWith('\n') ? '\n' : ''}${source ? '\n' : ''}${added.toString(scss)}`;
   scss.parse(result);
   return result;
@@ -243,6 +325,7 @@ export function addNestedRule(source, offset, selector, declarations, sectionNam
   child.raws.before = `\n${indent}  `;
   formatNestedRule(child, `${indent}  `);
   selected.append(child);
+  commentRule(child);
   selected.raws.after = `\n${indent}`;
   let section = selected;
   while (section.parent && section.parent.type !== 'root') section = section.parent;

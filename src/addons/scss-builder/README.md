@@ -8,6 +8,11 @@ imports, nesting, mixins, variables, and comments. Structured edits preserve
 other constructs and add `scss-docs` markers when needed. When editing text,
 keep imports and wrap added or edited sections in `scss-docs` markers.
 
+Structured additions and edits also add brief `// Styles for ...` comments above
+rules, including generated nesting wrappers. Existing explanatory comments are
+preserved; generated comments follow selector changes and are removed with their
+rules.
+
 New documentation markers use `namespace-component-description`. The description
 is derived from the selector, lowercased and converted to hyphen-separated words,
 without repeating the component prefix. For example, a loaded `profilebanner`
@@ -32,8 +37,16 @@ another nested rule.
 
 To change the parent itself, select **Edit selected rule**. This fills the selector
 and declarations for editing; **Apply rule** updates that rule.
+New declarations go after existing leading properties and before nested rules
+or block at-rules, keeping comments documenting those nested blocks with them.
+Existing declarations are not relocated.
 **Back to adding nested rules** returns to the blank child fields.
 Selecting **New rule** creates a top-level rule instead.
+
+Selector syntax is checked as you type. Invalid selectors show an inline error
+and disable Add/Apply until corrected. Nested selectors, selector lists,
+attributes, CSS escapes, and SCSS interpolation remain supported. Sass-dependent
+interpolation and runtime semantics are checked when compiling the preview.
 
 Structured **Add rule** and **Apply rule** convert single flat descendant and
 combinator selectors into nested SCSS at the rule's existing position. For example:
@@ -63,10 +76,12 @@ intact. Full-text edits are saved as authored rather than automatically restruct
 The output pane and saved file contain SCSS. Live preview compiles that same draft
 to CSS for the browser; saving validates it before writing.
 
-The editable **Generated Output Preview** shares the other builders' preview
-styling. Its layout places the structured editor beside the preview in wide
+The editable **Generated Output Preview** uses a white background to distinguish
+it from read-only output. Its layout places the structured editor beside the preview in wide
 panels and stacks them in narrow panels. The `layout` settings in `builder.json`
 control the breakpoint and structured-editor width.
+Drag the bottom edge of the SCSS output textarea to resize its height independently
+of the selectors and declarations section; its width stays within the preview panel.
 When Element Builder is enabled, its HTML and JSX output preview appears below
 the SCSS editor for the loaded directory. It shows saved elements only, updates
 after an Element Builder save, and reflects current Controls values. Switching

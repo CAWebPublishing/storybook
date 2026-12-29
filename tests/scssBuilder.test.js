@@ -6,9 +6,26 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import * as sass from 'sass';
 import { viteFinal } from '../src/vite.js';
-import { addNestedRule, addRule, parseStyles, removeRule, updateRule } from '@caweb/storybook/addons/scss-builder/model.js';
+import { addNestedRule, addRule, parseStyles, removeRule, updateRule, validateSelector } from '../src/addons/scss-builder/model.js';
 import { compilePreview, registerScssMiddleware } from '@caweb/storybook/utils/scssApi.js';
 import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
+
+test('selector validation rejects malformed syntax before structured changes and preserves supported SCSS selectors', () => {
+  const source = '.card { color: red; }';
+  const parent = parseStyles(source)[0];
+  for (const selector of ['.card >', '& >', '.card,, .title', '[broken', '.foo..bar', '???',
+    '.card { color: blue; }', ':is(.card, .title >)', ':not()', 'button&']) {
+    assert.match(validateSelector(selector), /Invalid selector/);
+    assert.throws(() => addRule(source, selector, [], 'caweb-card'), /Invalid selector/);
+    assert.throws(() => addNestedRule(source, parent.offset, selector, [], 'caweb-card'), /Invalid selector/);
+    assert.throws(() => updateRule(source, parent.offset, selector, parent.declarations, 'caweb-card'), /Invalid selector/);
+  }
+  for (const selector of ['&.center', '> [class*="ca-gov-icon-"]', '.card, .title',
+    ':is(.card, .title)', ':host', ':nth-child(2n + 1)', '.\\31 23', '%card', ".#{'card'} .title",
+    '.card /* note */ .title', '&-title']) {
+    assert.equal(validateSelector(selector), null, selector);
+  }
+});
 
 test('structured edits preserve imports, nesting, comments, variables, and existing markers', () => {
   const source = "@import 'core';\n\n// scss-docs-start card\n.card {\n  $local: 1;\n  color: red;\n  // hover note\n  &:hover { color: blue; }\n}\n// scss-docs-end card\n";
@@ -18,11 +35,38 @@ test('structured edits preserve imports, nesting, comments, variables, and exist
   assert.equal(result, source.replace('&:hover { color: blue;', '&:focus { color: green;'));
 });
 
+test('generated rule comments remain inside docs markers, follow selector edits, and are removed with rules', () => {
+  const source = addRule('', '.card .title:hover', [{ property: 'color', value: 'red' }], 'caweb-card');
+  assert.match(source, /^\/\/ scss-docs-start caweb-card-title-hover\n\/\/ Styles for \.card\.\n/);
+  assert.match(source, /  \/\/ Styles for \.title\.\n  \.title/);
+  assert.match(source, /    \/\/ Styles for &:hover\.\n    &:hover/);
+  const selected = parseStyles(source).at(-1);
+  const updated = updateRule(source, selected.offset, '&:focus', selected.declarations, 'caweb-card');
+  assert.match(updated, /\/\/ Styles for &:focus\.\n    &:focus/);
+  assert.doesNotMatch(updated, /Styles for &:hover/);
+  assert.equal(sass.compileString(updated).css, sass.compileString('.card .title:focus { color: red; }').css);
+  const current = parseStyles(updated).at(-1);
+  assert.equal(updateRule(updated, current.offset, current.selector, current.declarations, 'caweb-card'), updated);
+  const parent = parseStyles(updated)[0];
+  const nested = addNestedRule(updated, parent.offset, '.footer', [{ property: 'display', value: 'flex' }], 'caweb-card');
+  assert.match(nested, /  \/\/ Styles for \.footer\.\n  \.footer/);
+  const removed = removeRule(nested, parseStyles(nested).find((rule) => rule.selector === '.footer').offset, 'caweb-card');
+  assert.doesNotMatch(removed, /footer/);
+  assert.equal(sass.compileString(removed).css, sass.compileString(updated).css);
+});
+
+test('existing explanatory rule comments are preserved without adding duplicate descriptions', () => {
+  const source = '// scss-docs-start card\n.card {\n  // Keep headings centered.\n  .title { color: red; }\n}\n// scss-docs-end card\n';
+  const rule = parseStyles(source)[1];
+  const updated = updateRule(source, rule.offset, '.heading', rule.declarations, 'caweb-card');
+  assert.equal(updated, source.replace('.title', '.heading'));
+});
+
 test('new and previously unmarked rules receive docs markers', () => {
   const source = '@import "core";\n\n.card { color: red; }\n';
   const rule = parseStyles(source)[0];
   const result = updateRule(source, rule.offset, '.card', [{ ...rule.declarations[0], value: 'blue' }], 'caweb-card');
-  assert.match(result, /\/\/ scss-docs-start caweb-card-root\n\.card \{ color: blue; \}\n\/\/ scss-docs-end caweb-card-root/);
+  assert.match(result, /\/\/ scss-docs-start caweb-card-root\n\/\/ Styles for \.card\.\n\.card \{ color: blue; \}\n\/\/ scss-docs-end caweb-card-root/);
   const added = addRule(result, '.new', [{ property: 'display', value: 'grid' }], 'caweb-card');
   assert.match(added, /scss-docs-start caweb-card-new/);
   assert.throws(() => parseStyles('.broken {'), /Unclosed block/);
@@ -33,13 +77,13 @@ test('component-based section names avoid collisions without renaming existing m
     '// scss-docs-start caweb-scss-builder-1\n.old {}\n// scss-docs-end caweb-scss-builder-1\n';
   const first = addRule(source, '.profilebanner', [], 'caweb-profilebanner');
   assert.ok(first.startsWith(source));
-  assert.match(first, /scss-docs-start caweb-profilebanner-root-2\n\.profilebanner/);
+  assert.match(first, /scss-docs-start caweb-profilebanner-root-2\n\/\/ Styles for \.profilebanner\.\n\.profilebanner/);
   assert.match(first, /scss-docs-end caweb-profilebanner-root-2/);
   const second = addRule(first, '.profilebanner', [], 'caweb-profilebanner');
   assert.match(second, /scss-docs-start caweb-profilebanner-root-3/);
   const unrelated = '// scss-docs-start caweb-profilebanner-root-extra\n// scss-docs-end caweb-profilebanner-root-extra\n';
   assert.match(addRule(unrelated, '.profilebanner', [], 'caweb-profilebanner'),
-    /scss-docs-start caweb-profilebanner-root\n\.profilebanner/);
+    /scss-docs-start caweb-profilebanner-root\n\/\/ Styles for \.profilebanner\.\n\.profilebanner/);
   assert.throws(() => addRule('', '.profilebanner', [], ''), /section name is required/);
 });
 
@@ -82,7 +126,7 @@ test('new rules use SCSS nesting without changing compiled selectors or declarat
     const result = addRule('', selector, [{ property: 'color', value: 'red', important: true }], 'caweb-card');
     assert.equal(sass.compileString(result).css, sass.compileString(`${selector} { color: red !important; }`).css, selector);
     if (selector === '.card .title') {
-      assert.match(result, /\.card \{\n  \.title \{\n    color: red !important;\n  \}\n\}/);
+      assert.match(result, /\.card \{\n  \/\/ Styles for \.title\.\n  \.title \{\n    color: red !important;\n  \}\n\}/);
     }
     if (selector.includes(', .page') || selector.includes('#{')) {
       assert.equal(parseStyles(result)[0].selector, selector);
@@ -101,7 +145,7 @@ test('applying nested rules preserves cascade position, comments, variables, and
     [{ ...rule.declarations[0], value: '$tone' }], 'caweb-card');
   assert.equal(sass.compileString(result).css, sass.compileString(source.replace('$tone: green; color: red;', '$tone: green; color: $tone;')).css);
   assert.ok(result.startsWith(source.slice(0, rule.offset)));
-  assert.match(result, /scss-docs-start caweb-card-title\n\.card \{\n  \.title \{/);
+  assert.match(result, /scss-docs-start caweb-card-title\n\.card \{\n  \/\/ Styles for \.title\.\n  \.title \{/);
   assert.match(result, /\$tone: green;/);
   assert.match(result, /&:hover/);
   const repeated = updateRule(result, parseStyles(result).at(-2).offset, '.title',
@@ -116,7 +160,7 @@ test('removing a declaration or nested rule preserves surrounding comments and o
   const source = '// scss-docs-start card\n.card {\n  color: red;\n  // spacing\n  padding: 1rem;\n  &:hover { color: blue; }\n}\n// scss-docs-end card\n';
   const rules = parseStyles(source);
   const updated = updateRule(source, rules[0].offset, '.card', [rules[0].declarations[1]], 'caweb-card');
-  assert.equal(updated, source.replace('  color: red;\n', ''));
+  assert.equal(updated, source.replace('  color: red;\n', '').replace('.card {', '// Styles for .card.\n.card {'));
   const nested = parseStyles(updated)[1];
   const removed = removeRule(updated, nested.offset, 'caweb-card');
   assert.equal(removed, updated.replace('  &:hover { color: blue; }\n', ''));
@@ -125,11 +169,47 @@ test('removing a declaration or nested rule preserves surrounding comments and o
   assert.match(wrapped, /scss-docs-start caweb-card-root\n\.card \{/);
 });
 
-test('new declarations end with a semicolon after nested rules', () => {
+test('new declarations end with a semicolon before nested rules', () => {
   const source = '// scss-docs-start card\n.card {\n  &:hover { color: red; }\n}\n// scss-docs-end card\n';
   const rule = parseStyles(source)[0];
   const updated = updateRule(source, rule.offset, rule.selector, [{ property: 'display', value: 'grid' }], 'caweb-card');
   assert.match(updated, /display: grid;/);
+  assert.ok(updated.indexOf('display: grid;') < updated.indexOf('&:hover'));
+});
+
+test('new declarations follow existing properties and precede nested rules and their comments', () => {
+  const source = '// scss-docs-start card\n.card {\n  .card-header {\n    .card-title {\n' +
+    '      font-weight: normal;\n      font-size: 1.25rem;\n' +
+    '      // heading icon\n      > [class*="ca-gov-icon-"] {\n' +
+    '        margin-right: .5rem;\n        font-size: 36px;\n        vertical-align: middle;\n' +
+    '      }\n    }\n  }\n}\n// scss-docs-end card\n';
+  const selected = parseStyles(source).find((rule) => rule.selector === '.card-title');
+  const updated = updateRule(source, selected.offset, selected.selector, [
+    ...selected.declarations,
+    { property: 'display', value: 'flex' },
+    { property: 'justify-content', value: 'space-between' },
+  ], 'caweb-card');
+  const expected = source.replace('      font-size: 1.25rem;\n',
+    '      font-size: 1.25rem;\n      display: flex;\n      justify-content: space-between;\n')
+    .replace('    .card-title {', '    // Styles for .card-title.\n    .card-title {');
+  assert.equal(updated, expected);
+  assert.equal(sass.compileString(updated).css, sass.compileString(expected).css);
+  const saved = parseStyles(updated).find((rule) => rule.selector === '.card-title');
+  assert.equal(updateRule(updated, saved.offset, saved.selector, saved.declarations, 'caweb-card'), updated);
+});
+
+test('new declarations precede nested at-rules without relocating existing declarations or variables', () => {
+  const source = '// scss-docs-start card\n.card {\n  $tone: red;\n' +
+    '  // responsive child\n  @media (min-width: 30rem) { color: $tone; }\n' +
+    '  color: blue;\n  &:hover { color: green; }\n}\n// scss-docs-end card\n';
+  const selected = parseStyles(source)[0];
+  const updated = updateRule(source, selected.offset, selected.selector, [
+    ...selected.declarations, { property: 'display', value: 'flex', important: true },
+  ], 'caweb-card');
+  assert.equal(updated, source.replace('  // responsive child',
+    '  display: flex !important;\n  // responsive child').replace('.card {', '// Styles for .card.\n.card {'));
+  assert.equal(sass.compileString(updated).css,
+    sass.compileString(source.replace('  // responsive child', '  display: flex !important;\n  // responsive child')).css);
 });
 
 test('nested additions preserve parent declarations, existing children, markers, and surrounding rule order', () => {
@@ -207,6 +287,7 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
       useEffect: () => {},
       config,
       parseStyles,
+      validateSelector,
       addRule,
       addNestedRule,
       updateRule,
@@ -225,9 +306,12 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
     const tree = Panel();
     const panes = find(tree, (element) => element.type === 'div' && element.props.style?.flexDirection === (isWide ? 'row' : 'column'));
     assert.ok(panes);
+    assert.equal(panes.props.style.alignItems, 'start');
     const textarea = find(panes, (element) => element.type === 'textarea' && element.props['aria-label'] === 'SCSS source');
     assert.equal(textarea.props.value, draft);
     assert.equal(textarea.props.wrap, 'off');
+    assert.equal(textarea.props.style.resize, 'vertical');
+    assert.equal(textarea.props.style.flex, 'none');
     textarea.props.onChange({ target: { value: '.card { color: blue; }' } });
     assert.equal(updates[3], '.card { color: blue; }');
     const output = find(panes, (element) => element.type === 'fieldset' && element.props.style?.flexDirection === 'column');
@@ -249,7 +333,7 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
       .props.onClick();
     assert.deepEqual(updates[12](state[12]), []);
     find(tree, (element) => element.type === 'button' && element.props.children === 'Add rule').props.onClick();
-    assert.match(updates[3], /scss-docs-start caweb-card-new\n\.new/);
+    assert.match(updates[3], /scss-docs-start caweb-card-new\n\/\/ Styles for \.new\.\n\.new/);
     assert.doesNotMatch(updates[3], /caweb-other|caweb-scss-builder/);
     assert.equal(updates[10], 1);
     assert.equal(updates[6], 'Rule updated in the SCSS draft.');
@@ -260,7 +344,7 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
     const editing = Panel();
     find(editing, (element) => element.type === 'button' && element.props.children === 'Apply rule').props.onClick();
     assert.equal(updates[10], 1, 'Keep the edited declaration rule selected after adding a nesting wrapper');
-    assert.match(updates[3], /scss-docs-start caweb-card-title\n\.card \{\n  \.title/);
+    assert.match(updates[3], /scss-docs-start caweb-card-title\n\/\/ Styles for \.card\.\n\.card \{\n  \/\/ Styles for \.title\.\n  \.title/);
     state[11] = '';
     state[12] = [];
     state[13] = false;
@@ -307,6 +391,22 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
     synchronizeSelection();
     assert.equal(updates[11], '', 'Clear the nested selector after adding a child');
     assert.deepEqual(updates[12], [], 'Clear child declarations without changing the parent');
+    for (const mode of ['new', 'nested', 'edit']) {
+      state[10] = mode === 'new' ? -1 : 0;
+      state[13] = mode === 'edit';
+      state[11] = '.title >';
+      index = 0;
+      const invalid = Panel();
+      const action = mode === 'new' ? 'Add rule' : mode === 'edit' ? 'Apply rule' : 'Add nested rule';
+      assert.equal(find(invalid, (element) => element.type === 'button' && element.props.children === action).props.disabled, true);
+      assert.equal(find(invalid, (element) => element.type === 'input' && element.props.value === '.title >').props['aria-invalid'], true);
+      assert.match(find(invalid, (element) => element.props.role === 'alert').props.children, /trailing combinators/);
+      state[11] = '.title';
+      index = 0;
+      const corrected = Panel();
+      assert.equal(find(corrected, (element) => element.type === 'button' && element.props.children === action).props.disabled, false);
+      assert.equal(find(corrected, (element) => element.props.role === 'alert'), null);
+    }
   }
 });
 
@@ -330,7 +430,7 @@ test('live preview compiles the entire entry with the unsaved stylesheet replaci
   const css = await compilePreview({
     entry, target, source, loadPaths: [root],
   });
-  assert.match(source, /\.card \{\n  \.title \{\n    &:hover/);
+  assert.match(source, /\.card \{\n  \/\/ Styles for \.title\.\n  \.title \{\n    \/\/ Styles for &:hover\.\n    &:hover/);
   assert.match(css, /\.card \.title:hover\s*\{\s*color: blue;/);
   assert.doesNotMatch(css, /color: red/);
   assert.match(css, /\.other\s*\{\s*color: black;/);

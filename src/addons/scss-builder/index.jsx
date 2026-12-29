@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addons, types, useStorybookApi } from 'storybook/manager-api';
 import { guessDirFromTitle } from '../attribute-builder/formModel.js';
 import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '../shared/events.js';
-import { addNestedRule, addRule, parseStyles, removeRule, updateRule } from './model.js';
+import { addNestedRule, addRule, parseStyles, removeRule, updateRule, validateSelector } from './model.js';
 import { ElementOutputPreview } from './ElementOutputPreview.jsx';
 import config from './builder.json';
 import {
@@ -55,6 +55,7 @@ function ScssBuilderPanel() {
     catch (err) { return { rules: [], error: err.message }; }
   }, [source]);
   const selectedRule = parsed.rules[selected];
+  const selectorError = selector.trim() ? validateSelector(selector) : '';
 
   useEffect(() => {
     const el = formRef.current;
@@ -236,7 +237,7 @@ function ScssBuilderPanel() {
         {loadedDir && <small>Editing: {loadedDir}/styles.scss</small>}
       </div>
       {previewError && <div role="alert" style={{ ...toolbarStyle, color: '#b3261e' }}>Preview error: {previewError}</div>}
-      <div style={panelsRowStyle(isWide)}>
+      <div style={{ ...panelsRowStyle(isWide), alignItems: 'start' }}>
         <fieldset style={sidePaneStyle(isWide, config.layout.editorWidth)} disabled={!loadedDir || busy}>
           <legend style={legendStyle}>Selectors and declarations</legend>
           {parsed.error ? <div role="alert">SCSS syntax error: {parsed.error}</div> : (
@@ -259,8 +260,10 @@ function ScssBuilderPanel() {
                 </button>
               </>}
               <label style={fieldStyle}>{selectedRule && !editing ? 'Nested selector' : 'Selector'}
-                <input style={inputStyle} value={selector} onChange={(event) => setSelector(event.target.value)} />
+                <input style={inputStyle} value={selector} aria-invalid={Boolean(selectorError)}
+                  onChange={(event) => setSelector(event.target.value)} />
               </label>
+              {selectorError && <div role="alert" style={{ color: '#b3261e' }}>{selectorError}</div>}
               {selectedRule && !editing && <small>Relative to the selected rule, for example .title, &amp;:hover, or &gt; .icon.</small>}
               {declarations.map((declaration, index) => (
                 <div style={rowStyle} key={index}>
@@ -282,7 +285,7 @@ function ScssBuilderPanel() {
               ))}
               <div style={toolbarStyle}>
                 <button type="button" onClick={() => setDeclarations((current) => [...current, { property: '', value: '', important: false }])}>+ Declaration</button>
-                <button type="button" disabled={!selector.trim()} onClick={applyRule}>
+                <button type="button" disabled={!selector.trim() || Boolean(selectorError)} onClick={applyRule}>
                   {selected < 0 ? 'Add rule' : editing ? 'Apply rule' : 'Add nested rule'}
                 </button>
                 {selected >= 0 && <button type="button" onClick={() => {
@@ -304,7 +307,7 @@ function ScssBuilderPanel() {
         <fieldset style={previewPaneStyle(isWide)} disabled={!loadedDir || busy}>
           <legend style={legendStyle}>Generated Output Preview</legend>
           <div style={previewTabsStyle}><span style={previewTabButtonStyle(true)}>styles.scss</span></div>
-          <textarea aria-label="SCSS source" spellCheck={false} wrap="off" style={textareaStyle} value={source} onChange={(event) => setSource(event.target.value)} />
+          <textarea aria-label="SCSS source" spellCheck={false} wrap="off" style={{ ...textareaStyle, background: '#fff', resize: 'vertical', flex: 'none' }} value={source} onChange={(event) => setSource(event.target.value)} />
           <small>Keep imports and wrap added or edited sections in scss-docs markers.</small>
         </fieldset>
       </div>
