@@ -8,7 +8,7 @@ import IconPicker from './IconPicker.jsx';
  */
 export default function SelectionIconPicker({ icons, ...props }) {
   if (!Array.isArray(icons)) return <p role="alert">
-    Icon picker: Set iconSelection in storybook.config.js to a local selection.json file path.
+    Icon picker: Set caweb.iconSelection in storybook.config.js to a local selection.json file path.
   </p>;
   return <IconPicker {...props} icons={icons} renderIcon={(icon) => (
     <svg width="32" height="32" viewBox={`0 0 ${icon.width} 1024`} fill="currentColor" focusable="false">

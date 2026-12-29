@@ -55,7 +55,9 @@ Picker uses this shared catalog, including popped-out Controls and static builds
 
 ```js
 export default {
-  iconSelection: './src/icon-library/selection.json',
+  caweb: {
+    iconSelection: './src/icon-library/selection.json',
+  },
 };
 ```
 
@@ -166,9 +168,7 @@ panel splitting and normal preview behavior remain available.
 ### Options
 
 With the bridge, place these options under `caweb`; its `rootDir` is determined
-by the root config's location. The shared `iconSelection` file path belongs at the
-top level alongside `main` and `preview`. The nested `caweb.iconSelection` form
-is also accepted; the top-level value takes precedence.
+by the root config's location.
 
 | Option | Default |
 | --- | --- |
@@ -182,11 +182,13 @@ is also accepted; the top-level value takes precedence.
 | `builders` | `{ attributes: true, elements: true, scss: true, split: true }` |
 | `defaultDirs` | Optional manager defaults such as `{ attributes: 'src/components/example', scss: 'src/components/example' }`. |
 | `docs` | `true`; set to `false` to omit the docs addon. |
+| `iconSelection` | Optional local path to the shared IcoMoon `selection.json`. |
 
-Top-level `iconSelection` is the optional local file path of the shared IcoMoon
+`caweb.iconSelection` is the optional local file path of the shared IcoMoon
 `selection.json` catalog used by all Icon Picker controls. Relative paths resolve
 from the root config's directory; absolute paths within the project are also
-accepted.
+accepted. The deprecated top-level `iconSelection` remains a fallback with a
+warning; `caweb.iconSelection` takes precedence when both are set.
 
 Paths cannot escape `rootDir`, and an installed `node_modules` directory cannot
 be used as the consumer root. Disable `scss` when a project does not use the

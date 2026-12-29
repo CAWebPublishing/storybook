@@ -116,11 +116,11 @@ test('consumer configuration embeds a local catalog in development and productio
   const filename = path.join(rootDir, 'icons', 'selection.json');
   const catalog = { icons: [{ properties: { name: 'home' }, icon: { paths: ['M0 0z'], tags: ['</script>'] } }] };
   fs.writeFileSync(filename, JSON.stringify(catalog));
-  const config = { iconSelection: './icons/selection.json' };
+  const config = { caweb: { iconSelection: './icons/selection.json' } };
   const main = createMainConfig(config, { rootDir, configDir: rootDir });
   assert.deepEqual(main.staticDirs, []);
   const options = main.addons.at(-1).options;
-  assert.equal(options.iconSelection, config.iconSelection);
+  assert.equal(options.iconSelection, config.caweb.iconSelection);
   for (const configType of ['DEVELOPMENT', 'PRODUCTION']) {
     const head = managerHead('', { ...options, configType });
     const context = {};
@@ -130,18 +130,20 @@ test('consumer configuration embeds a local catalog in development and productio
   }
   assert.match(managerHead('', { rootDir, iconSelection: filename }), /iconCatalog/);
   for (const iconSelection of ['', ' ', null, {}, 'https://example.com/selection.json']) {
-    assert.throws(() => getConfigOptions({ iconSelection }, rootDir), /iconSelection/);
+    assert.throws(() => getConfigOptions({ caweb: { iconSelection } }, rootDir), /iconSelection/);
   }
   assert.equal(getConfigOptions({}, rootDir).iconSelection, undefined);
-  assert.equal(getConfigOptions({ caweb: { iconSelection: './nested.json' } }, rootDir).iconSelection, './nested.json');
-  assert.equal(getConfigOptions({ ...config, caweb: { iconSelection: './nested.json' } }, rootDir).iconSelection, config.iconSelection);
-  assert.throws(() => getConfigOptions({ iconSelection: null, caweb: { iconSelection: './nested.json' } }, rootDir), /iconSelection/);
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.equal(getConfigOptions({ iconSelection: './legacy.json' }, rootDir).iconSelection, './legacy.json');
+  assert.match(warn.mock.calls[0].arguments[0], /caweb\.iconSelection/);
+  assert.equal(getConfigOptions({ iconSelection: './legacy.json', ...config }, rootDir).iconSelection, config.caweb.iconSelection);
+  assert.throws(() => getConfigOptions({ iconSelection: './legacy.json', caweb: { iconSelection: null } }, rootDir), /iconSelection/);
   assert.throws(() => managerHead('', { rootDir, iconSelection: './missing.json' }), /Unable to load iconSelection file/);
   fs.writeFileSync(filename, '{invalid');
   assert.throws(() => managerHead('', options), /Unable to load iconSelection file/);
   fs.writeFileSync(filename, '{}');
   assert.throws(() => managerHead('', options), /icons array/);
-  assert.throws(() => getConfigOptions({ iconSelection: '../outside.json' }, rootDir), /escapes rootDir/);
+  assert.throws(() => getConfigOptions({ caweb: { iconSelection: '../outside.json' } }, rootDir), /escapes rootDir/);
   const outside = path.join(directory, 'outside.json');
   fs.writeFileSync(outside, JSON.stringify(catalog));
   fs.symlinkSync(outside, path.join(rootDir, 'linked.json'));
