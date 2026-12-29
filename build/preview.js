@@ -5,36 +5,36 @@ import * as e from "react";
 import * as r from "react/jsx-dev-runtime";
 
 var n = {
-    41(t, e, r) {
+    50(t, e, r) {
         r.r(e), r.d(e, {
-            LIVE_PREVIEW_CLEAR_EVENT: () => c.LIVE_PREVIEW_CLEAR_EVENT,
-            LIVE_PREVIEW_EVENT: () => c.LIVE_PREVIEW_EVENT,
-            LIVE_PREVIEW_READY_EVENT: () => c.LIVE_PREVIEW_READY_EVENT,
+            LIVE_PREVIEW_CLEAR_EVENT: () => u.LIVE_PREVIEW_CLEAR_EVENT,
+            LIVE_PREVIEW_EVENT: () => u.LIVE_PREVIEW_EVENT,
+            LIVE_PREVIEW_READY_EVENT: () => u.LIVE_PREVIEW_READY_EVENT,
             elementBuilderPreviewDecorator: () => p
         });
-        var n = r(4), i = r(40), s = r(10), a = r(18), o = r(19), l = r(11), c = r(8), u = r(1);
-        const d = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]);
-        function f(t, e = {}, r = {}, i = "root", c = !1) {
+        var n = r(3), i = r(49), s = r(22), o = r(28), a = r(29), l = r(23), c = r(30), u = r(8), d = r(1);
+        const f = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]);
+        function m(t, e = {}, r = {}, i = "root", u = !1) {
             if (t.visibility && !(0, s.matchesCondition)(t.visibility, r)) return null;
-            const u = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "", p = (0, o.resolveTagName)(t.tag, u ? r[u] : void 0), m = t.attrs || {}, y = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", b = (0, o.getMetadataBindingKey)(t), g = b && e[b] ? e[b] : null, E = c && e.attrs && "object" == typeof e.attrs ? e.attrs : null, h = [ ...(0, s.evaluateClassnames)(E?.classnames, r), ...(0, s.evaluateClassnames)(m.classnames, r, t.classBind?.trim() || y || null), ...(0, s.evaluateClassnames)(g?.attrs?.classnames, r, b || null) ];
-            c && r.className && h.push(r.className);
-            const $ = {
+            const d = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "", p = (0, a.resolveTagName)(t.tag, d ? r[d] : void 0), y = t.attrs || {}, b = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", g = (0, a.getMetadataBindingKey)(t), h = g && e[g] ? e[g] : null, E = u && e.attrs && "object" == typeof e.attrs ? e.attrs : null, $ = [ ...(0, s.evaluateClassnames)(E?.classnames, r), ...(0, s.evaluateClassnames)(y.classnames, r, t.classBind?.trim() || b || null), ...(0, s.evaluateClassnames)(h?.attrs?.classnames, r, g || null) ];
+            u && r.className && $.push(r.className);
+            const v = {
                 key: i,
-                ...(0, a.resolveLiveHtmlAttrs)(t.htmlAttrs, r)
-            }, A = h.filter(Boolean).join(" ");
-            A && ($.className = A);
-            const v = g?.attrs?.id || m.id || E?.id || "", _ = (0, a.interpolateWithArgs)(v, r);
-            _ && ($.id = _);
-            const w = {
+                ...(0, o.resolveLiveHtmlAttrs)(t.htmlAttrs, r)
+            }, A = $.filter(Boolean).join(" ");
+            A && (v.className = A);
+            const _ = h?.attrs?.id || y.id || E?.id || "", w = (0, o.interpolateWithArgs)(_, r);
+            w && (v.id = w);
+            const T = {
                 ...E?.style || {},
-                ...g?.attrs?.style || {},
-                ...m.style || {}
-            };
-            if (Object.keys(w).length > 0 && ($.style = (0, l.reactStyleObject)(w, r)), d.has(p)) return n.default.createElement(p, $);
-            const S = Array.isArray(t.children) ? t.children : [], N = (0, a.interpolateWithArgs)("string" == typeof t.text ? t.text : "", r), T = [];
-            return y ? T.push(r[y] || N) : N && T.push(N), S.forEach((t, n) => {
-                T.push(f(t, e, r, t.id || `${i}-${n}`, !1));
-            }), n.default.createElement(p, $, ...T);
+                ...h?.attrs?.style || {},
+                ...y.style || {}
+            }, S = (0, l.reactStyleObject)(T, r);
+            if (Object.keys(S).length > 0 && (v.style = S), v.ref = t => {
+                "" === t?.getAttribute("style") && t.removeAttribute("style");
+            }, f.has(p)) return n.default.createElement(p, v);
+            const O = Array.isArray(t.children) ? t.children : [], N = (0, o.interpolateWithArgs)("string" == typeof t.text ? t.text : "", r), I = (0, c.withInnerText)(t, O.map((t, n) => m(t, e, r, t.id || `${i}-${n}`, !1)), b ? r[b] || N : N || void 0);
+            return n.default.createElement(p, v, ...I);
         }
         function p(t, e) {
             const [r, n] = (0, i.useState)(null);
@@ -44,19 +44,19 @@ var n = {
                 }, s = t => {
                     t?.storyId && t.storyId !== e.id || n(e => t?.ownerId && e?.ownerId !== t.ownerId ? e : null);
                 };
-                return t.on(c.LIVE_PREVIEW_EVENT, r), t.on(c.LIVE_PREVIEW_CLEAR_EVENT, s), t.emit(c.LIVE_PREVIEW_READY_EVENT, {
+                return t.on(u.LIVE_PREVIEW_EVENT, r), t.on(u.LIVE_PREVIEW_CLEAR_EVENT, s), t.emit(u.LIVE_PREVIEW_READY_EVENT, {
                     storyId: e.id
                 }), () => {
-                    t.off(c.LIVE_PREVIEW_EVENT, r), t.off(c.LIVE_PREVIEW_CLEAR_EVENT, s);
+                    t.off(u.LIVE_PREVIEW_EVENT, r), t.off(u.LIVE_PREVIEW_CLEAR_EVENT, s);
                 };
-            }, [ e.id ]), !r || !Array.isArray(r.elements) || 0 === r.elements.length) return (0, u.jsxDEV)(t, {}, void 0, !1);
+            }, [ e.id ]), !r || !Array.isArray(r.elements) || 0 === r.elements.length) return (0, d.jsxDEV)(t, {}, void 0, !1);
             const s = {
                 ...r.args || {},
                 ...e.args || {}
             };
-            return (0, u.jsxDEV)(t, {
-                component: t => (0, u.jsxDEV)(u.Fragment, {
-                    children: r.elements.map((e, n) => f(e, r.attributes || {}, {
+            return (0, d.jsxDEV)(t, {
+                component: t => (0, d.jsxDEV)(d.Fragment, {
+                    children: r.elements.map((e, n) => m(e, r.attributes || {}, {
                         ...s,
                         ...t
                     }, e.id || `live-${n}`, 0 === n))
@@ -64,18 +64,18 @@ var n = {
             }, void 0, !1);
         }
     },
-    42(t, e, r) {
+    51(t, e, r) {
         r.r(e), r.d(e, {
-            scssBuilderPreviewDecorator: () => a
+            scssBuilderPreviewDecorator: () => o
         });
-        r(4);
-        var n = r(40), i = r(8), s = r(1);
-        function a(t, e) {
+        r(3);
+        var n = r(49), i = r(8), s = r(1);
+        function o(t, e) {
             return (0, n.useEffect)(() => {
                 const t = n.addons.getChannel(), r = globalThis.__CAWEB_STORYBOOK_OPTIONS__ ?? {};
                 let s;
-                const a = new Map;
-                let o, l;
+                const o = new Map;
+                let a, l;
                 const c = (t, e) => {
                     const r = t.getAttribute("data-caweb-stylesheet");
                     if (r) return r === e;
@@ -94,109 +94,109 @@ var n = {
                     })(t), i = e.replace(/\\/g, "/").replace(/^\/+/, "");
                     return n === `/${i}` || n?.endsWith(`/${i}`);
                 }, u = t => t.hasAttribute("data-caweb-main-styles") || r.entry && c(t, r.entry), d = () => document.querySelectorAll("style[data-caweb-main-styles], style[data-caweb-stylesheet], style[data-vite-dev-id]"), f = () => {
-                    for (const [t, e] of a) null === e ? t.removeAttribute("media") : t.setAttribute("media", e);
-                    a.clear();
-                }, p = () => {
+                    for (const [t, e] of o) null === e ? t.removeAttribute("media") : t.setAttribute("media", e);
+                    o.clear();
+                }, m = () => {
                     if (s) {
-                        for (const t of d()) (u(t) || c(t, o)) && (a.has(t) || a.set(t, t.getAttribute("media")), t.setAttribute("media", "not all"));
+                        for (const t of d()) (u(t) || c(t, a)) && (o.has(t) || o.set(t, t.getAttribute("media")), t.setAttribute("media", "not all"));
                         document.head.lastElementChild !== s && document.head.append(s);
                     }
-                }, m = t => {
-                    t?.storyId && t.storyId !== e.id || t?.ownerId && t.ownerId !== l || (s?.remove(), s = null, f(), o = null, l = null);
+                }, p = t => {
+                    t?.storyId && t.storyId !== e.id || t?.ownerId && t.ownerId !== l || (s?.remove(), s = null, f(), a = null, l = null);
                 }, y = r => {
-                    r?.storyId === e.id && "string" == typeof r.css && ("string" == typeof r.stylesheet && r.stylesheet && [ ...d() ].some(u) ? (o !== r.stylesheet && f(), o = r.stylesheet, s || (s = document.createElement("style"), s.setAttribute("data-caweb-scss-preview", "")), l = r.ownerId, s.textContent = r.css, p()) : t.emit(i.SCSS_PREVIEW_CLEAR_EVENT, {
+                    r?.storyId === e.id && "string" == typeof r.css && ("string" == typeof r.stylesheet && r.stylesheet && [ ...d() ].some(u) ? (a !== r.stylesheet && f(), a = r.stylesheet, s || (s = document.createElement("style"), s.setAttribute("data-caweb-scss-preview", "")), l = r.ownerId, s.textContent = r.css, m()) : t.emit(i.SCSS_PREVIEW_CLEAR_EVENT, {
                         storyId: e.id,
                         error: "The SCSS preview target or main stylesheet was not found. Restart Storybook."
                     }));
-                }, b = new MutationObserver(p);
+                }, b = new MutationObserver(m);
                 return b.observe(document.head, {
                     childList: !0
-                }), t.on(i.SCSS_PREVIEW_EVENT, y), t.on(i.SCSS_PREVIEW_CLEAR_EVENT, m), t.emit(i.SCSS_PREVIEW_READY_EVENT, {
+                }), t.on(i.SCSS_PREVIEW_EVENT, y), t.on(i.SCSS_PREVIEW_CLEAR_EVENT, p), t.emit(i.SCSS_PREVIEW_READY_EVENT, {
                     storyId: e.id
                 }), () => {
-                    b.disconnect(), t.off(i.SCSS_PREVIEW_EVENT, y), t.off(i.SCSS_PREVIEW_CLEAR_EVENT, m), m();
+                    b.disconnect(), t.off(i.SCSS_PREVIEW_EVENT, y), t.off(i.SCSS_PREVIEW_CLEAR_EVENT, p), p();
                 };
             }, [ e.id ]), (0, s.jsxDEV)(t, {}, void 0, !1);
         }
     },
-    4(t) {
+    3(t) {
         t.exports = e;
     },
     1(t) {
         t.exports = r;
     },
-    40(e) {
+    49(e) {
         e.exports = t;
     },
-    19(t, e, r) {
+    29(t, e, r) {
         r.r(e), r.d(e, {
-            RESERVED_HTML_ATTRS: () => i,
+            RESERVED_HTML_ATTRS: () => s,
             boundTagExpression: () => p,
-            getMetadataBindingKey: () => y,
-            previewableElements: () => $,
-            resolveTagName: () => f,
+            getMetadataBindingKey: () => b,
+            previewableElements: () => v,
+            resolveTagName: () => m,
             sanitizeNodesForSave: () => E,
-            validateBindings: () => b,
+            validateBindings: () => g,
             validateClassnames: () => n.validateClassnames,
             validateElementClassnames: () => n.validateElementClassnames,
-            validateHtmlAttrName: () => u,
-            validateNode: () => g,
+            validateHtmlAttrName: () => d,
+            validateNode: () => h,
             validateVisibilityRule: () => n.validateVisibilityRule
         });
-        var n = r(10);
-        const i = new Set([ "class", "classname", "id", "style", "data-bind", "data-tag-bind" ]), s = /^[a-z][a-z0-9-]*$/, a = /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/, o = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]), l = new Map([ [ "text", "string" ], [ "color", "string" ], [ "select", "string" ], [ "radio", "string" ], [ "inline-radio", "string" ], [ "number", "number" ], [ "range", "number" ] ]), c = new Set([ "file", "object", "boolean", "check", "inline-check", "multi-select" ]);
-        function u(t) {
-            const e = String(t || "").trim();
-            return e ? a.test(e) ? i.has(e.toLowerCase()) ? `"${e}" is reserved; use its dedicated field above.` : null : `"${e}" is not a valid HTML attribute name.` : null;
-        }
+        var n = r(22), i = r(23);
+        const s = new Set([ "class", "classname", "id", "style", "data-bind", "data-tag-bind" ]), o = /^[a-z][a-z0-9-]*$/, a = /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/, l = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]), c = new Map([ [ "text", "string" ], [ "color", "string" ], [ "select", "string" ], [ "radio", "string" ], [ "inline-radio", "string" ], [ "number", "number" ], [ "range", "number" ] ]), u = new Set([ "file", "object", "boolean", "check", "inline-check", "multi-select" ]);
         function d(t) {
+            const e = String(t || "").trim();
+            return e ? a.test(e) ? s.has(e.toLowerCase()) ? `"${e}" is reserved; use its dedicated field above.` : null : `"${e}" is not a valid HTML attribute name.` : null;
+        }
+        function f(t) {
             if ("string" != typeof t) return !1;
             const e = t.trim().toLowerCase();
-            return s.test(e) && !o.has(e);
+            return o.test(e) && !l.has(e);
         }
-        function f(t, e) {
+        function m(t, e) {
             const r = String(t || "div").trim().toLowerCase();
-            return d(e) ? e.trim().toLowerCase() : r;
+            return f(e) ? e.trim().toLowerCase() : r;
         }
         function p(t, e) {
             const r = `values[${JSON.stringify(e)}]`, n = `${r}.trim().toLowerCase()`;
-            return `typeof ${r} === 'string' && /${s.source}/.test(${n}) && !${JSON.stringify([ ...o ])}.includes(${n}) ? ${n} : ${JSON.stringify(t)}`;
-        }
-        function m(t) {
-            if (void 0 !== t) return Array.isArray(t) ? t : Object.keys(t).filter(t => "attrs" !== t);
+            return `typeof ${r} === 'string' && /${o.source}/.test(${n}) && !${JSON.stringify([ ...l ])}.includes(${n}) ? ${n} : ${JSON.stringify(t)}`;
         }
         function y(t) {
+            if (void 0 !== t) return Array.isArray(t) ? t : Object.keys(t).filter(t => "attrs" !== t);
+        }
+        function b(t) {
             return ("string" == typeof t?.metadataBind ? t.metadataBind.trim() : "") || ("string" == typeof t?.bind ? t.bind.trim() : "");
         }
-        function b(t, e, r) {
-            const n = m(e);
+        function g(t, e, r) {
+            const n = y(e);
             for (const i of [ "bind", "tagBind", "classBind", "metadataBind" ]) {
                 const s = t[i];
                 if (void 0 === s || "" === s) continue;
                 if ("string" != typeof s) return `${i} must be a string.`;
-                const a = s.trim();
-                if (!a) continue;
-                if (n && !n.includes(a)) return `Unknown ${i} attribute "${a}".`;
+                const o = s.trim();
+                if (!o) continue;
+                if (n && !n.includes(o)) return `Unknown ${i} attribute "${o}".`;
                 if ("classBind" === i || "metadataBind" === i) continue;
                 if (e && !Array.isArray(e)) {
-                    const t = e[a] || {}, r = "string" == typeof t.control ? t.control : t.control?.type, n = ("string" == typeof t.type ? t.type : t.type?.name) || l.get(r);
-                    if (c.has(r) || !("tagBind" === i ? "string" === n : [ "string", "number" ].includes(n))) return "tagBind" === i ? `tagBind attribute "${a}" must produce strings containing valid non-void HTML tags.` : `bind attribute "${a}" must produce string or number content, not files, objects, arrays, or booleans.`;
+                    const t = e[o] || {}, r = "string" == typeof t.control ? t.control : t.control?.type, n = ("string" == typeof t.type ? t.type : t.type?.name) || c.get(r);
+                    if (u.has(r) || !("tagBind" === i ? "string" === n : [ "string", "number" ].includes(n))) return "tagBind" === i ? `tagBind attribute "${o}" must produce strings containing valid non-void HTML tags.` : `bind attribute "${o}" must produce string or number content, not files, objects, arrays, or booleans.`;
                     const s = t.options ?? t.control?.options;
                     if (Array.isArray(s)) for (const t of s) {
                         const e = t && "object" == typeof t ? t.value : t;
-                        if ("tagBind" === i ? !d(e) : ![ "string", "number" ].includes(typeof e) || "number" == typeof e && !Number.isFinite(e)) return `${i} attribute "${a}" has an incompatible option value.`;
+                        if ("tagBind" === i ? !f(e) : ![ "string", "number" ].includes(typeof e) || "number" == typeof e && !Number.isFinite(e)) return `${i} attribute "${o}" has an incompatible option value.`;
                     }
                 }
-                const o = r?.[a];
-                if (null != o && "" !== o && ("tagBind" === i ? !d(o) : ![ "string", "number" ].includes(typeof o) || "number" == typeof o && !Number.isFinite(o))) return `${i} attribute "${a}" has an incompatible current value.`;
+                const a = r?.[o];
+                if (null != a && "" !== a && ("tagBind" === i ? !f(a) : ![ "string", "number" ].includes(typeof a) || "number" == typeof a && !Number.isFinite(a))) return `${i} attribute "${o}" has an incompatible current value.`;
             }
             return null;
         }
-        function g(t, e = "root", r, i) {
+        function h(t, e = "root", r, s) {
             if (!t || "object" != typeof t || Array.isArray(t)) return `${e} must be an object.`;
-            if ("string" != typeof t.tag || !s.test(t.tag.trim())) return `${e}.tag must be a lowercase HTML tag name.`;
-            const a = m(r), o = (0, n.validateVisibilityRule)(t.visibility, a);
-            if (o) return `${e}.${o}`;
+            if ("string" != typeof t.tag || !o.test(t.tag.trim())) return `${e}.tag must be a lowercase HTML tag name.`;
+            const a = y(r), l = (0, n.validateVisibilityRule)(t.visibility, a);
+            if (l) return `${e}.${l}`;
             if (void 0 !== t.attrs) {
                 if (!t.attrs || "object" != typeof t.attrs || Array.isArray(t.attrs)) return `${e}.attrs must be an object.`;
                 if (void 0 !== t.attrs.classnames) {
@@ -204,104 +204,113 @@ var n = {
                     if (r) return `${e}.attrs.classnames ${r}`;
                 }
                 if (void 0 !== t.attrs.id && "string" != typeof t.attrs.id) return `${e}.attrs.id must be a string.`;
-                if (void 0 !== t.attrs.style && (!t.attrs.style || "object" != typeof t.attrs.style || Array.isArray(t.attrs.style))) return `${e}.attrs.style must be an object.`;
+                if (void 0 !== t.attrs.style) {
+                    const r = (0, i.validateStyle)(t.attrs.style, a);
+                    if (r) return `${e}.${r}`;
+                }
             }
-            const l = b(t, r, i);
-            if (l) return `${e}.${l}`;
+            const c = g(t, r, s);
+            if (c) return `${e}.${c}`;
             if (void 0 !== t.htmlAttrs) {
                 if (!t.htmlAttrs || "object" != typeof t.htmlAttrs || Array.isArray(t.htmlAttrs)) return `${e}.htmlAttrs must be an object.`;
                 for (const [r, n] of Object.entries(t.htmlAttrs)) {
                     if (!r.trim()) continue;
-                    const t = u(r);
+                    const t = d(r);
                     if (t) return `${e}.htmlAttrs ${t}`;
                     if (null != n && ![ "string", "number", "boolean" ].includes(typeof n)) return `${e}.htmlAttrs["${r}"] must be a string, number, or boolean.`;
                 }
             }
             if (void 0 !== t.children) {
                 if (!Array.isArray(t.children)) return `${e}.children must be an array.`;
-                for (const [n, s] of t.children.entries()) {
-                    const t = g(s, `${e}.children[${n}]`, r, i);
+                for (const [n, i] of t.children.entries()) {
+                    const t = h(i, `${e}.children[${n}]`, r, s);
                     if (t) return t;
                 }
             }
-            return null;
+            return void 0 !== t.textPosition && (!Number.isInteger(t.textPosition) || t.textPosition < 0 || t.textPosition > (t.children?.length ?? 0)) ? `${e}.textPosition must be an integer between 0 and the number of children.` : null;
         }
         function E(t = [], e, r) {
             const n = [];
             return {
                 nodes: t.map((t, i) => {
-                    const s = g(t, `elements[${i}]`, e, r);
-                    return s && n.push(s), s ? t : h(t);
+                    const s = h(t, `elements[${i}]`, e, r);
+                    return s && n.push(s), s ? t : $(t);
                 }),
                 errors: n
             };
         }
-        function h(t) {
+        function $(t) {
             return {
                 ...t,
                 htmlAttrs: Object.fromEntries(Object.entries(t.htmlAttrs || {}).filter(([t]) => t.trim()).map(([t, e]) => [ t.trim(), e ])),
-                children: (t.children || []).map(h)
+                children: (t.children || []).map($)
             };
         }
-        function $(t, e, r) {
-            const i = m(e);
+        function v(t, e, r) {
+            const s = y(e);
             return t.map(t => {
-                const s = t.attrs?.classnames, {visibility: a, ...o} = t;
+                const o = t.attrs?.classnames, {visibility: a, ...l} = t;
                 return {
-                    ...o,
-                    ...b({
+                    ...l,
+                    ...g({
                         bind: t.bind
                     }, e, r) ? {
                         bind: ""
                     } : {},
-                    ...b({
+                    ...g({
                         tagBind: t.tagBind
                     }, e, r) ? {
                         tagBind: ""
                     } : {},
-                    ...b({
+                    ...g({
                         metadataBind: t.metadataBind
                     }, e) ? {
                         metadataBind: ""
                     } : {},
-                    ...(0, n.validateVisibilityRule)(a, i) || void 0 === a ? {} : {
+                    ...(0, n.validateVisibilityRule)(a, s) || void 0 === a ? {} : {
                         visibility: a
                     },
                     attrs: {
                         ...t.attrs,
-                        classnames: Array.isArray(s) ? s.filter(e => !(0, n.validateElementClassnames)([ e ], t.classBind, t.bind, i)) : s
+                        ...void 0 !== t.attrs?.style ? {
+                            style: Object.fromEntries(Object.entries(t.attrs.style || {}).filter(([t, e]) => !(0, i.validateStyle)({
+                                [t]: e
+                            }, s)))
+                        } : {},
+                        classnames: Array.isArray(o) ? o.filter(e => !(0, n.validateElementClassnames)([ e ], t.classBind, t.bind, s)) : o
                     },
-                    children: $(t.children || [], e, r)
+                    children: v(t.children || [], e, r)
                 };
             });
         }
     },
-    18(t, e, r) {
+    28(t, e, r) {
         r.r(e), r.d(e, {
             RESERVED_HTML_ATTRS: () => s.RESERVED_HTML_ATTRS,
-            appendChildNode: () => b,
-            createNode: () => f,
-            findNode: () => m,
+            appendChildNode: () => h,
+            createNode: () => m,
+            findNode: () => b,
+            flattenDisplayTree: () => y,
             flattenTree: () => p,
-            getClassRuleOperator: () => c,
+            getClassRuleOperator: () => u,
             interpolateWithArgs: () => i.interpolateWithArgs,
             interpolatedTextExpression: () => i.interpolatedTextExpression,
-            makeNodeId: () => d,
-            moveSibling: () => h,
-            previewHtml: () => N,
-            previewJsx: () => O,
+            makeNodeId: () => f,
+            moveSibling: () => _,
+            previewHtml: () => j,
+            previewJsx: () => x,
             previewableElements: () => s.previewableElements,
-            removeNode: () => g,
-            resolveLiveHtmlAttrs: () => v,
-            resolvePreviewText: () => S,
+            removeNode: () => v,
+            resolveLiveHtmlAttrs: () => S,
+            resolvePreviewText: () => I,
             resolveTagName: () => s.resolveTagName,
-            restoreNode: () => E,
-            setClassRuleOperator: () => u,
-            updateNode: () => y,
+            restoreNode: () => A,
+            setClassRuleOperator: () => d,
+            updateNode: () => g,
             validateHtmlAttrName: () => s.validateHtmlAttrName
         });
-        var n = r(10), i = r(11), s = r(19);
-        const a = new Set([ "checked", "disabled", "hidden", "multiple", "muted", "open", "readonly", "required", "selected" ]), o = {
+        var n = r(22), i = r(23), s = r(29), o = r(30);
+        const a = new Set([ "checked", "disabled", "hidden", "multiple", "muted", "open", "readonly", "required", "selected" ]), l = {
             for: "htmlFor",
             tabindex: "tabIndex",
             readonly: "readOnly",
@@ -322,24 +331,24 @@ var n = {
             srcdoc: "srcDoc",
             srcset: "srcSet",
             usemap: "useMap"
-        }, l = /^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;
-        function c(t) {
+        }, c = /^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;
+        function u(t) {
             const e = Object.hasOwn(t, "when"), r = Object.hasOwn(t, "notWhen");
             return e && r ? "both" : e ? "when" : r ? "notWhen" : "";
         }
-        function u(t, e) {
+        function d(t, e) {
             const {when: r, notWhen: n, ...i} = t;
             return {
                 ...i,
                 [e]: "when" === e ? r ?? n ?? "" : n ?? r ?? ""
             };
         }
-        function d() {
+        function f() {
             return `el-${Math.random().toString(36).slice(2, 9)}`;
         }
-        function f(t = "div") {
+        function m(t = "div") {
             return {
-                id: d(),
+                id: f(),
                 tag: t,
                 tagBind: "",
                 metadataBind: "",
@@ -365,103 +374,126 @@ var n = {
                 }), Array.isArray(i.children) && i.children.length > 0 && p(i.children, e + 1, i.id, n);
             }), n;
         }
-        function m(t, e) {
+        function y(t, e = 0) {
+            return t.flatMap(t => [ {
+                node: t,
+                depth: e
+            }, ...(0, o.withInnerText)(t, (t.children || []).map(t => y([ t ], e + 1)), (0, o.hasInnerText)(t) ? [ {
+                node: t,
+                depth: e + 1,
+                isText: !0
+            } ] : void 0).flat() ]);
+        }
+        function b(t, e) {
             for (const r of t) {
                 if (r.id === e) return r;
                 if (Array.isArray(r.children)) {
-                    const t = m(r.children, e);
+                    const t = b(r.children, e);
                     if (t) return t;
                 }
             }
             return null;
         }
-        function y(t, e, r) {
+        function g(t, e, r) {
             return t.map(t => t.id === e ? r(t) : Array.isArray(t.children) && t.children.length > 0 ? {
                 ...t,
-                children: y(t.children, e, r)
+                children: g(t.children, e, r)
             } : t);
         }
-        function b(t, e, r) {
-            return e ? y(t, e, t => ({
+        function h(t, e, r) {
+            return e ? g(t, e, t => ({
                 ...t,
                 children: [ ...t.children || [], r ]
             })) : [ ...t, r ];
         }
-        function g(t, e) {
-            return t.filter(t => t.id !== e).map(t => ({
+        function E(t, e, r) {
+            if (!(0, o.hasInnerText)(t) && void 0 === t.textPosition) return {
                 ...t,
-                children: Array.isArray(t.children) ? g(t.children, e) : []
-            }));
+                children: e
+            };
+            const n = t.children || [], i = (0, o.innerTextPosition)(t), s = new Set(e.map(t => t.id)), a = new Set(n.map(t => t.id));
+            let l = n.slice(0, i).filter(t => s.has(t.id)).length;
+            return e.forEach((t, e) => {
+                !a.has(t.id) && (e < l || e === l && r > 0) && (l += 1);
+            }), $({
+                ...t,
+                children: e
+            }, l);
         }
-        function E(t, e) {
-            const {node: r, parentId: n, index: i, beforeId: s, afterId: a} = e;
-            if (p([ r ]).map(t => t.node.id).some(e => m(t, e))) throw new Error("An element from the deleted subtree already exists.");
-            if (n && !m(t, n)) throw new Error("The deleted element’s parent no longer exists.");
-            const o = t => {
-                const e = [ ...t ], n = e.findIndex(t => t.id === a), o = e.findIndex(t => t.id === s), l = -1 !== n ? n : -1 !== o ? o + 1 : Math.min(i, e.length);
+        function $(t, e) {
+            const {textPosition: r, ...n} = t;
+            return e ? {
+                ...n,
+                textPosition: e
+            } : n;
+        }
+        function v(t, e) {
+            return t.filter(t => t.id !== e).map(t => E(t, Array.isArray(t.children) ? v(t.children, e) : [], 0));
+        }
+        function A(t, e) {
+            const {node: r, parentId: n, index: i, beforeId: s, afterId: o} = e;
+            if (p([ r ]).map(t => t.node.id).some(e => b(t, e))) throw new Error("An element from the deleted subtree already exists.");
+            if (n && !b(t, n)) throw new Error("The deleted element’s parent no longer exists.");
+            const a = t => {
+                const e = [ ...t ], n = e.findIndex(t => t.id === o), a = e.findIndex(t => t.id === s), l = -1 !== n ? n : -1 !== a ? a + 1 : Math.min(i, e.length);
                 return e.splice(l, 0, r), e;
             };
-            return n ? y(t, n, t => ({
-                ...t,
-                children: o(t.children || [])
-            })) : o(t);
+            return n ? g(t, n, t => E(t, a(t.children || []), e.beforeText ? 1 : -1)) : a(t);
         }
-        function h(t, e, r) {
+        function _(t, e, r) {
             const n = t.findIndex(t => t.id === e);
             if (-1 !== n) {
                 const e = n + r;
                 if (e < 0 || e >= t.length) return t;
-                const i = [ ...t ], [s] = i.splice(n, 1), a = t[e];
-                if (!$.has(a.tag)) {
-                    const t = [ ...a.children || [] ];
-                    return t.splice(r < 0 ? t.length : 0, 0, s), i[i.findIndex(t => t.id === a.id)] = {
-                        ...a,
-                        children: t
-                    }, i;
+                const i = [ ...t ], [s] = i.splice(n, 1), o = t[e];
+                if (!w.has(o.tag)) {
+                    const t = [ ...o.children || [] ];
+                    return t.splice(r < 0 ? t.length : 0, 0, s), i[i.findIndex(t => t.id === o.id)] = E(o, t, r), i;
                 }
                 return i.splice(e, 0, s), i;
             }
             for (const [n, i] of t.entries()) {
                 const s = i.children || [], a = s.findIndex(t => t.id === e);
+                if (-1 !== a && (0, o.hasInnerText)(i)) {
+                    const e = (0, o.innerTextPosition)(i);
+                    if (r < 0 && a === e || r > 0 && a === e - 1) {
+                        const s = [ ...t ];
+                        return s[n] = $(i, e - r), s;
+                    }
+                }
                 if (-1 !== a && (a + r < 0 || a + r >= s.length)) {
                     const e = [ ...s ], [o] = e.splice(a, 1), l = [ ...t ];
-                    return l[n] = {
-                        ...i,
-                        children: e
-                    }, l.splice(n + (r < 0 ? 0 : 1), 0, o), l;
+                    return l[n] = E(i, e, r), l.splice(n + (r < 0 ? 0 : 1), 0, o), l;
                 }
-                const o = h(s, e, r);
-                if (o !== s) {
+                const l = _(s, e, r);
+                if (l !== s) {
                     const e = [ ...t ];
-                    return e[n] = {
-                        ...i,
-                        children: o
-                    }, e;
+                    return e[n] = E(i, l, r), e;
                 }
             }
             return t;
         }
-        const $ = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]);
-        function A(t) {
+        const w = new Set([ "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" ]);
+        function T(t) {
             const e = t.trim().toLowerCase();
-            return o[e] || t.trim();
+            return l[e] || t.trim();
         }
-        function v(t = {}, e = {}) {
+        function S(t = {}, e = {}) {
             const r = {};
             for (const [n, o] of Object.entries(t)) {
                 const t = n.trim();
                 if (!t || (0, s.validateHtmlAttrName)(t)) continue;
-                const c = t.toLowerCase(), u = String(o ?? "").trim().match(l);
+                const l = t.toLowerCase(), u = String(o ?? "").trim().match(c);
                 let d = "string" == typeof o ? (0, i.interpolateWithArgs)(o, e) : o ?? "";
-                if (a.has(c)) if (u) d = Boolean(e[u[1]]); else if ("boolean" != typeof d) {
+                if (a.has(l)) if (u) d = Boolean(e[u[1]]); else if ("boolean" != typeof d) {
                     const t = String(d).trim().toLowerCase();
                     "" === t || "true" === t ? d = !0 : "false" === t && (d = !1);
                 }
-                r[A(t)] = d;
+                r[T(t)] = d;
             }
             return r;
         }
-        function _(t, e, r = {}) {
+        function O(t, e, r = {}) {
             const n = t.trim(), o = n.toLowerCase();
             if (!n || (0, s.validateHtmlAttrName)(n)) return null;
             const l = "string" == typeof e ? (0, i.interpolateWithArgs)(e, r) : e;
@@ -472,117 +504,119 @@ var n = {
             }
             return `${n}="${String(l ?? "")}"`;
         }
-        function w(t, e) {
+        function N(t, e) {
             const r = t.trim(), n = r.toLowerCase();
             if (!r || (0, s.validateHtmlAttrName)(r)) return null;
-            const o = A(r);
+            const o = T(r);
             if (a.has(n)) {
                 if (!0 === e) return `${o}={true}`;
                 if (!1 === e) return `${o}={false}`;
-                const t = String(e ?? "").trim(), r = t.match(l);
+                const t = String(e ?? "").trim(), r = t.match(c);
                 if (r) return `${o}={Boolean(values.${r[1]})}`;
                 if ("" === t || "true" === t.toLowerCase()) return `${o}={true}`;
                 if ("false" === t.toLowerCase()) return `${o}={false}`;
             }
-            const c = String(e ?? ""), u = c.trim().match(l);
+            const l = String(e ?? ""), u = l.trim().match(c);
             if (u) return `${o}={values.${u[1]} ?? ''}`;
-            if (i.INTERPOLATION_RE.test(c)) {
+            if (i.INTERPOLATION_RE.test(l)) {
                 i.INTERPOLATION_RE.lastIndex = 0;
-                return `${o}={\`${c.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(i.INTERPOLATION_RE, (t, e) => `\${values.${e} ?? ''}`)}\`}`;
+                return `${o}={\`${l.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(i.INTERPOLATION_RE, (t, e) => `\${values.${e} ?? ''}`)}\`}`;
             }
-            return `${o}=${JSON.stringify(c)}`;
+            return `${o}=${JSON.stringify(l)}`;
         }
-        function S(t, e = {}) {
+        function I(t, e = {}) {
             const r = (0, i.interpolateWithArgs)("string" == typeof t.text ? t.text : "", e), n = "string" == typeof t.bind ? t.bind.trim() : "";
             if (!n || !e || "object" != typeof e) return r;
             const s = e[n];
             return ("string" == typeof s || "number" == typeof s ? String(s) : "") || r;
         }
-        function N(t, e = {}, r = 0, a = {}, o = !0) {
-            const l = "number" == typeof e ? {} : e || {}, c = "number" == typeof e ? e : r;
+        function j(t, e = {}, r = 0, a = {}, l = !0) {
+            const c = "number" == typeof e ? {} : e || {}, u = "number" == typeof e ? e : r;
             return t.map((t, e) => {
-                if (t.visibility && !(0, n.matchesCondition)(t.visibility, l)) return "";
-                const r = "  ".repeat(c), u = "string" == typeof t.tagBind ? t.tagBind.trim() : "", d = (0, s.resolveTagName)(t.tag, u ? l[u] : void 0), f = t.attrs || {}, p = [], m = "string" == typeof t.bind ? t.bind.trim() : "", y = (0, s.getMetadataBindingKey)(t), b = a[y]?.attrs || {}, g = o && 0 === e, E = [ ...(0, n.evaluateClassnames)(g ? a.attrs?.classnames : null, l), ...(0, n.evaluateClassnames)(f.classnames, l, t.classBind?.trim() || m || null), ...(0, n.evaluateClassnames)(b.classnames, l, y || null) ];
-                if (g && l.className && E.push(l.className), E.length > 0) {
+                if (t.visibility && !(0, n.matchesCondition)(t.visibility, c)) return "";
+                const r = "  ".repeat(u), d = "string" == typeof t.tagBind ? t.tagBind.trim() : "", f = (0, s.resolveTagName)(t.tag, d ? c[d] : void 0), m = t.attrs || {}, p = [], y = "string" == typeof t.bind ? t.bind.trim() : "", b = (0, s.getMetadataBindingKey)(t), g = a[b]?.attrs || {}, h = l && 0 === e, E = [ ...(0, n.evaluateClassnames)(h ? a.attrs?.classnames : null, c), ...(0, n.evaluateClassnames)(m.classnames, c, t.classBind?.trim() || y || null), ...(0, n.evaluateClassnames)(g.classnames, c, b || null) ];
+                if (h && c.className && E.push(c.className), E.length > 0) {
                     const t = E.join(" ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
                     p.push(`class="${t}"`);
                 }
-                const h = b.id || f.id || (g ? a.attrs?.id : "") || "", A = (0, i.interpolateWithArgs)(h, l);
-                if (A) {
-                    const t = A.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                const $ = g.id || m.id || (h ? a.attrs?.id : "") || "", v = (0, i.interpolateWithArgs)($, c);
+                if (v) {
+                    const t = v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
                     p.push(`id="${t}"`);
                 }
-                const v = (0, i.reactStyleObject)({
-                    ...b.style || {},
-                    ...f.style || {}
-                }, l);
-                if (Object.keys(v).length > 0) {
-                    const t = Object.entries(v).map(([t, e]) => `${t.replace(/[A-Z]/g, t => `-${t.toLowerCase()}`)}: ${e}`).join("; ");
+                const A = (0, i.reactStyleObject)({
+                    ...h ? a.attrs?.style : {},
+                    ...g.style || {},
+                    ...m.style || {}
+                }, c);
+                if (Object.keys(A).length > 0) {
+                    const t = Object.entries(A).map(([t, e]) => `${t.replace(/[A-Z]/g, t => `-${t.toLowerCase()}`)}: ${e}`).join("; ");
                     t && p.push(`style="${t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`);
                 }
                 if (t.htmlAttrs && "object" == typeof t.htmlAttrs) for (const [e, r] of Object.entries(t.htmlAttrs)) {
-                    const t = _(e, r, l);
+                    const t = O(e, r, c);
                     t && p.push(t);
                 }
-                const w = p.length > 0 ? `<${d} ${p.join(" ")}>` : `<${d}>`;
-                if ($.has(d)) return `${r}${w}`;
-                const T = S(t, l), O = Array.isArray(t.children) ? t.children : [];
-                if (0 === O.length) return `${r}${w}${T}</${d}>`;
-                const I = [ `${r}${w}` ];
-                T.trim() && I.push(`${r}  ${T}`);
-                const R = N(O, l, c + 1, a, !1);
-                return R && I.push(R), I.push(`${r}</${d}>`), I.join("\n");
+                const _ = p.length > 0 ? `<${f} ${p.join(" ")}>` : `<${f}>`;
+                if (w.has(f)) return `${r}${_}`;
+                const T = I(t, c), S = Array.isArray(t.children) ? t.children : [];
+                if (0 === S.length) return `${r}${_}${T}</${f}>`;
+                const N = [ `${r}${_}` ];
+                return N.push(...(0, o.withInnerText)(t, S.map(t => j([ t ], c, u + 1, a, !1)), T.trim() ? `${r}  ${T}` : void 0).filter(Boolean)), N.push(`${r}</${f}>`), N.join("\n");
             }).filter(Boolean).join("\n");
         }
-        function T(t, e = {}, r = 2, a = !1, o = []) {
-            const l = "  ".repeat(r);
+        function R(t, e = {}, r = 2, a = !1, l = []) {
+            const c = "  ".repeat(r);
             if (t.visibility) {
                 const {visibility: i, ...s} = t;
-                return `${l}{${(0, n.conditionExpression)(i)} && (\n${T(s, e, r + 1, a, o)}\n${l})}`;
+                return `${c}{${(0, n.conditionExpression)(i)} && (\n${R(s, e, r + 1, a, l)}\n${c})}`;
             }
-            const c = (t.tag || "div").trim().toLowerCase(), u = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "";
-            let d = c;
-            u && !$.has(c) && (d = `Tag${o.length}`, o.push(`const ${d} = ${(0, s.boundTagExpression)(c, u)};`));
-            const f = t.attrs || {}, p = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", m = (0, s.getMetadataBindingKey)(t), y = m && e[m] ? e[m] : null, b = a && e.attrs && "object" == typeof e.attrs ? e.attrs : null, g = [ ...(0, n.collectClassnameExpressions)(b?.classnames, null), ...(0, n.collectClassnameExpressions)(f.classnames, t.classBind?.trim() || p || null), ...(0, n.collectClassnameExpressions)(y?.attrs?.classnames, m || null) ];
-            a && g.push("values.className");
+            const u = (t.tag || "div").trim().toLowerCase(), d = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "";
+            let f = u;
+            d && !w.has(u) && (f = `Tag${l.length}`, l.push(`const ${f} = ${(0, s.boundTagExpression)(u, d)};`));
+            const m = t.attrs || {}, p = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", y = (0, s.getMetadataBindingKey)(t), b = y && e[y] ? e[y] : null, g = a && e.attrs && "object" == typeof e.attrs ? e.attrs : null, h = [ ...(0, n.collectClassnameExpressions)(g?.classnames, null), ...(0, n.collectClassnameExpressions)(m.classnames, t.classBind?.trim() || p || null), ...(0, n.collectClassnameExpressions)(b?.attrs?.classnames, y || null) ];
+            a && h.push("values.className");
             const E = [];
-            g.length > 0 && E.push(`className={[${g.join(", ")}].filter(Boolean).join(' ')}`);
-            const h = y?.attrs?.id || f.id || b?.id || "";
-            if (h) {
-                const t = "string" == typeof h ? (0, i.interpolatedTextExpression)(h) : null;
-                E.push(`id={${t ?? JSON.stringify(h)}}`);
+            h.length > 0 && E.push(`className={[${h.join(", ")}].filter(Boolean).join(' ')}`);
+            const $ = b?.attrs?.id || m.id || g?.id || "";
+            if ($) {
+                const t = "string" == typeof $ ? (0, i.interpolatedTextExpression)($) : null;
+                E.push(`id={${t ?? JSON.stringify($)}}`);
             }
-            const A = {
-                ...b?.style || {},
-                ...y?.attrs?.style || {},
-                ...f.style || {}
+            const v = {
+                ...g?.style || {},
+                ...b?.attrs?.style || {},
+                ...m.style || {}
             };
-            if (Object.keys(A).length > 0 && E.push(`style={${(0, i.styleObjectExpression)(A)}}`), t.htmlAttrs && "object" == typeof t.htmlAttrs) for (const [e, r] of Object.entries(t.htmlAttrs)) {
-                const t = w(e, r);
+            if (Object.keys(v).length > 0) {
+                const t = (0, i.styleObjectExpression)(v);
+                "{}" !== t && E.push(`style={${t}}`, `ref={${i.EMPTY_STYLE_REF_EXPRESSION}}`);
+            }
+            if (t.htmlAttrs && "object" == typeof t.htmlAttrs) for (const [e, r] of Object.entries(t.htmlAttrs)) {
+                const t = N(e, r);
                 t && E.push(t);
             }
-            const v = E.length > 0 ? `<${d} ${E.join(" ")}>` : `<${d}>`;
-            if ($.has(c)) return `${l}${v.slice(0, -1)} />`;
-            const _ = Array.isArray(t.children) ? t.children : [], S = "string" == typeof t.text ? t.text : "", N = (0, i.interpolatedTextExpression)(S);
+            const A = E.length > 0 ? `<${f} ${E.join(" ")}>` : `<${f}>`;
+            if (w.has(u)) return `${c}${A.slice(0, -1)} />`;
+            const _ = Array.isArray(t.children) ? t.children : [], T = "string" == typeof t.text ? t.text : "", S = (0, i.interpolatedTextExpression)(T);
             if (0 === _.length) {
                 if (p) {
-                    return `${l}${v}${S ? `{values.${p} || ${N ?? JSON.stringify(S)}}` : `{values.${p} ?? ''}`}</${d}>`;
+                    return `${c}${A}${T ? `{values.${p} || ${S ?? JSON.stringify(T)}}` : `{values.${p} ?? ''}`}</${f}>`;
                 }
-                return `${l}${v}${N ? `{${N}}` : S}</${d}>`;
+                return `${c}${A}${S ? `{${S}}` : T}</${f}>`;
             }
-            const O = [ `${l}${v}` ];
-            p ? O.push(`${l}  ${S ? `{values.${p} || ${N ?? JSON.stringify(S)}}` : `{values.${p} ?? ''}`}`) : S.trim() && O.push(`${l}  ${N ? `{${N}}` : S}`);
-            for (const t of _) O.push(T(t, e, r + 1, !1, o));
-            return O.push(`${l}</${d}>`), O.join("\n");
+            const O = [ `${c}${A}` ];
+            let I;
+            return p ? I = `${c}  ${T ? `{values.${p} || ${S ?? JSON.stringify(T)}}` : `{values.${p} ?? ''}`}` : T.trim() && (I = `${c}  ${S ? `{${S}}` : T}`), O.push(...(0, o.withInnerText)(t, _.map(t => R(t, e, r + 1, !1, l)), I)), O.push(`${c}</${f}>`), O.join("\n");
         }
-        function O(t, e, r = {}, n = {}) {
+        function x(t, e, r = {}, n = {}) {
             const s = function(t = "") {
                 return t.split("-").filter(Boolean).map(t => t.charAt(0).toUpperCase() + t.slice(1)).join("");
-            }(t) || "Component", a = [], o = 1 !== e.length || e[0].visibility ? [ "    <>", ...e.map((t, e) => T(t, r, 3, 0 === e, a)), "    </>" ].join("\n") : T(e[0], r, 2, !0, a), l = a.length > 0 ? `${a.map(t => `  ${t}`).join("\n")}\n` : "", c = new Set(p(e).flatMap(t => {
+            }(t) || "Component", o = [], a = 1 !== e.length || e[0].visibility ? [ "    <>", ...e.map((t, e) => R(t, r, 3, 0 === e, o)), "    </>" ].join("\n") : R(e[0], r, 2, !0, o), l = o.length > 0 ? `${o.map(t => `  ${t}`).join("\n")}\n` : "", c = new Set(p(e).flatMap(t => {
                 const e = Object.values(t.node.htmlAttrs || {}).flatMap(t => "string" == typeof t ? [ ...t.matchAll(i.INTERPOLATION_RE) ].map(t => t[1]) : []), r = "string" == typeof t.node.text ? [ ...t.node.text.matchAll(i.INTERPOLATION_RE) ].map(t => t[1]) : [], n = t.node.attrs?.classnames, s = (Array.isArray(n) ? n : [ n ]).flatMap(t => "string" == typeof t ? [ ...t.matchAll(i.INTERPOLATION_RE) ].map(t => t[1]) : []);
                 return [ t.node.bind?.trim(), t.node.tagBind?.trim(), t.node.visibility?.attr, ...e, ...r, ...s ];
             }).filter(Boolean)), u = Object.entries(n || {}).filter(([t, e]) => c.has(t) && void 0 !== e);
-            return `import defaultAttributes from './default-attributes.json';\nimport './styles.scss';\n\nexport default function ${s}(props) {\n  const values = { ...defaultAttributes, ...props };\n${l}${u.length > 0 ? `  // Live Controls args: ${JSON.stringify(Object.fromEntries(u))}\n` : ""}\n  return (\n${o}\n  );\n}\n`;
+            return `import defaultAttributes from './default-attributes.json';\nimport './styles.scss';\n\nexport default function ${s}(props) {\n  const values = { ...defaultAttributes, ...props };\n${l}${u.length > 0 ? `  // Live Controls args: ${JSON.stringify(Object.fromEntries(u))}\n` : ""}\n  return (\n${a}\n  );\n}\n`;
         }
     },
     8(t, e, r) {
@@ -590,22 +624,22 @@ var n = {
             ATTRIBUTES_LOADED_EVENT: () => i,
             ATTRIBUTES_UPDATED_EVENT: () => n,
             CONTROLS_PREVIEW_EVENT: () => s,
-            CONTROLS_PREVIEW_READY_EVENT: () => a,
+            CONTROLS_PREVIEW_READY_EVENT: () => o,
             ELEMENTS_SAVED_EVENT: () => u,
             LIVE_PREVIEW_CLEAR_EVENT: () => l,
-            LIVE_PREVIEW_EVENT: () => o,
+            LIVE_PREVIEW_EVENT: () => a,
             LIVE_PREVIEW_READY_EVENT: () => c,
             SCSS_PREVIEW_CLEAR_EVENT: () => f,
             SCSS_PREVIEW_EVENT: () => d,
-            SCSS_PREVIEW_READY_EVENT: () => p
+            SCSS_PREVIEW_READY_EVENT: () => m
         });
-        const n = "caweb/attributes/updated", i = "caweb/attributes/loaded", s = "caweb/attribute-builder/controls-preview", a = "caweb/attribute-builder/controls-preview-ready", o = "caweb/element-builder/preview", l = "caweb/element-builder/preview-clear", c = "caweb/element-builder/preview-ready", u = "caweb/element-builder/saved", d = "caweb/scss-builder/preview", f = "caweb/scss-builder/preview-clear", p = "caweb/scss-builder/preview-ready";
+        const n = "caweb/attributes/updated", i = "caweb/attributes/loaded", s = "caweb/attribute-builder/controls-preview", o = "caweb/attribute-builder/controls-preview-ready", a = "caweb/element-builder/preview", l = "caweb/element-builder/preview-clear", c = "caweb/element-builder/preview-ready", u = "caweb/element-builder/saved", d = "caweb/scss-builder/preview", f = "caweb/scss-builder/preview-clear", m = "caweb/scss-builder/preview-ready";
     },
-    14(t, e, r) {
+    10(t, e, r) {
         r.r(e), r.d(e, {
             applyPriorityOrder: () => s,
-            buildArgTypes: () => a,
-            buildArgs: () => o,
+            buildArgTypes: () => o,
+            buildArgs: () => a,
             default: () => l
         });
         const n = (t = {}) => Object.entries(t).filter(([t]) => "attrs" !== t), i = t => t?.priority ?? t?.table?.category?.match(/^\u200B+/)?.[0].length ?? Number.MAX_SAFE_INTEGER;
@@ -618,15 +652,15 @@ var n = {
             const s = [ ...r ].sort(([, t], [, e]) => {
                 const r = t?.table?.category || "", s = e?.table?.category || "";
                 return r !== s ? n.get(r) - n.get(s) || r.localeCompare(s) : i(t) - i(e);
-            }), a = Object.fromEntries(s), o = {};
-            for (const [t] of s) Object.prototype.hasOwnProperty.call(e, t) && (o[t] = e[t]);
-            for (const [t, r] of Object.entries(e)) Object.prototype.hasOwnProperty.call(o, t) || (o[t] = r);
+            }), o = Object.fromEntries(s), a = {};
+            for (const [t] of s) Object.prototype.hasOwnProperty.call(e, t) && (a[t] = e[t]);
+            for (const [t, r] of Object.entries(e)) Object.prototype.hasOwnProperty.call(a, t) || (a[t] = r);
             return {
-                argTypes: a,
-                args: o
+                argTypes: o,
+                args: a
             };
         }
-        const a = (t = {}, e = {}) => {
+        const o = (t = {}, e = {}) => {
             const r = {}, i = ((t = {}) => {
                 const e = new Map;
                 n(t).forEach(([, t]) => {
@@ -639,8 +673,8 @@ var n = {
                     r.set(e, "​".repeat(t));
                 }), r;
             })(t);
-            var a;
-            return (a = n(t), [ ...a ].sort(([, t], [, e]) => (t?.priority ?? Number.MAX_SAFE_INTEGER) - (e?.priority ?? Number.MAX_SAFE_INTEGER))).forEach(([t, n]) => {
+            var o;
+            return (o = n(t), [ ...o ].sort(([, t], [, e]) => (t?.priority ?? Number.MAX_SAFE_INTEGER) - (e?.priority ?? Number.MAX_SAFE_INTEGER))).forEach(([t, n]) => {
                 let s = n.if;
                 if (n.if && "includes" in n.if) {
                     const t = n.if.arg, e = n.if.includes, i = `__${t}_includes_${String(e)}`;
@@ -655,7 +689,7 @@ var n = {
                         truthy: !0
                     };
                 }
-                const a = n.category && i.get(n.category) || "", o = {
+                const o = n.category && i.get(n.category) || "", a = {
                     name: n.label ?? n.name,
                     description: n.description,
                     ...void 0 !== n.priority && {
@@ -668,29 +702,29 @@ var n = {
                         if: s
                     },
                     table: {
-                        category: n.category ? `${a}${n.category}` : n.category,
+                        category: n.category ? `${o}${n.category}` : n.category,
                         defaultValue: {
                             summary: "string" == typeof e[t] ? e[t] : JSON.stringify(e[t])
                         }
                     }
                 };
-                !1 === n.control ? (o.control = !1, n.options && (o.options = n.options)) : n.options ? (o.options = n.options, n.control && "object" == typeof n.control ? o.control = {
+                !1 === n.control ? (a.control = !1, n.options && (a.options = n.options)) : n.options ? (a.options = n.options, n.control && "object" == typeof n.control ? a.control = {
                     type: n.control.type || "select",
                     ...n.control,
                     ...n.labels && !n.control.labels && {
                         labels: n.labels
                     }
-                } : o.control = {
+                } : a.control = {
                     type: n.control || "select",
                     ...n.labels && {
                         labels: n.labels
                     }
-                }) : (void 0 !== n.type && (o.type = {
+                }) : (void 0 !== n.type && (a.type = {
                     name: n.type,
                     required: n.required ?? !1
-                }), n.control ? o.control = n.control : "array" === n.type || "object" === n.type ? o.control = "object" : "boolean" === n.type ? o.control = "boolean" : "number" === n.type ? o.control = "number" : "string" === n.type && (o.control = "text")), r[t] = o;
+                }), n.control ? a.control = n.control : "array" === n.type || "object" === n.type ? a.control = "object" : "boolean" === n.type ? a.control = "boolean" : "number" === n.type ? a.control = "number" : "string" === n.type && (a.control = "text")), r[t] = a;
             }), s(r).argTypes;
-        }, o = (t = {}, e = {}) => {
+        }, a = (t = {}, e = {}) => {
             const r = {
                 ...e
             }, i = Object.fromEntries(n(t));
@@ -700,122 +734,190 @@ var n = {
                     r[i] = Array.isArray(s) && s.some(t => "string" == typeof t ? t === n : t && "object" == typeof t && t.platform === n);
                 }
             }), s(i, r).args;
-        }, l = a;
+        }, l = o;
     },
-    10(t, e, r) {
+    22(t, e, r) {
         r.r(e), r.d(e, {
-            collectClassnameExpressions: () => m,
-            conditionExpression: () => u,
-            evaluateClassnames: () => p,
-            matchesCondition: () => c,
-            validateClassnames: () => d,
-            validateElementClassnames: () => f,
+            collectClassnameExpressions: () => f,
+            conditionExpression: () => i.conditionExpression,
+            evaluateClassnames: () => d,
+            matchesCondition: () => i.matchesCondition,
+            validateClassnames: () => c,
+            validateElementClassnames: () => u,
             validateVisibilityRule: () => l
         });
-        var n = r(11);
-        const i = new Set([ "attr", "when", "notWhen", "class", "template" ]), s = new Set([ "attr", "when", "notWhen" ]), a = (t, e) => Object.prototype.hasOwnProperty.call(t, e);
-        function o(t, e) {
-            if (!a(t, "when") && !a(t, "notWhen")) return `${e} requires when or notWhen.`;
-            for (const r of [ "when", "notWhen" ]) {
-                if (a(t, r) && ![ "string", "number", "boolean" ].includes(typeof t[r])) return `${e}.${r} must be a string, number, or boolean.`;
-                if ("number" == typeof t[r] && !Number.isFinite(t[r])) return `${e}.${r} must be a finite number.`;
-            }
-            return null;
-        }
+        var n = r(23), i = r(24);
+        const s = new Set([ "attr", "when", "notWhen", "class", "template" ]), o = new Set([ "attr", "when", "notWhen" ]), a = (t, e) => Object.prototype.hasOwnProperty.call(t, e);
         function l(t, e) {
-            return void 0 === t ? null : !t || "object" != typeof t || Array.isArray(t) ? "visibility must be a rule object." : Object.keys(t).some(t => !s.has(t)) ? "visibility contains an unsupported rule property." : "string" == typeof t.attr && t.attr.trim() ? e && !e.includes(t.attr) ? `Unknown visibility attribute "${t.attr}".` : o(t, "visibility") : "visibility.attr must identify the controlling attribute.";
+            return void 0 === t ? null : !t || "object" != typeof t || Array.isArray(t) ? "visibility must be a rule object." : Object.keys(t).some(t => !o.has(t)) ? "visibility contains an unsupported rule property." : "string" == typeof t.attr && t.attr.trim() ? e && !e.includes(t.attr) ? `Unknown visibility attribute "${t.attr}".` : (0, i.validateConditions)(t, "visibility") : "visibility.attr must identify the controlling attribute.";
         }
-        function c(t, e = {}, r = null) {
-            const n = e[t.attr ?? r];
-            return !(null == n || a(t, "when") && n !== t.when || a(t, "notWhen") && n === t.notWhen);
-        }
-        function u(t, e = null) {
-            const r = `values[${JSON.stringify(t.attr ?? e)}]`, n = [ `${r} != null` ];
-            return a(t, "when") && n.push(`${r} === ${JSON.stringify(t.when)}`), a(t, "notWhen") && n.push(`${r} !== ${JSON.stringify(t.notWhen)}`), n.join(" && ");
-        }
-        function d(t, {root: e = !1, allowAttr: r = !1} = {}) {
+        function c(t, {root: e = !1, allowAttr: r = !1} = {}) {
             if ("string" == typeof t) return t.trim() ? null : "classnames must not be empty.";
             if (!Array.isArray(t)) return "classnames must be a string or an array.";
-            for (const [n, s] of t.entries()) {
-                if ("string" == typeof s && s.trim()) continue;
-                if (!s || "object" != typeof s || Array.isArray(s)) return `classnames[${n}] must be a non-empty string or a rule object.`;
-                if (Object.keys(s).some(t => !i.has(t))) return `classnames[${n}] contains an unsupported rule property.`;
-                if (e && ("string" != typeof s.attr || !s.attr.trim())) return `classnames[${n}].attr must identify the controlling attribute.`;
-                if (!e && !r && a(s, "attr")) return `classnames[${n}].attr is only supported on root rules.`;
-                if (r && a(s, "attr") && ("string" != typeof s.attr || !s.attr.trim())) return `classnames[${n}].attr must identify the controlling attribute.`;
-                const t = o(s, `classnames[${n}]`);
+            for (const [n, o] of t.entries()) {
+                if ("string" == typeof o && o.trim()) continue;
+                if (!o || "object" != typeof o || Array.isArray(o)) return `classnames[${n}] must be a non-empty string or a rule object.`;
+                if (Object.keys(o).some(t => !s.has(t))) return `classnames[${n}] contains an unsupported rule property.`;
+                if (e && ("string" != typeof o.attr || !o.attr.trim())) return `classnames[${n}].attr must identify the controlling attribute.`;
+                if (!e && !r && a(o, "attr")) return `classnames[${n}].attr is only supported on root rules.`;
+                if (r && a(o, "attr") && ("string" != typeof o.attr || !o.attr.trim())) return `classnames[${n}].attr must identify the controlling attribute.`;
+                const t = (0, i.validateConditions)(o, `classnames[${n}]`);
                 if (t) return t;
-                if (a(s, "class") === a(s, "template")) return `classnames[${n}] requires either class or template.`;
-                const l = s.class ?? s.template;
+                if (a(o, "class") === a(o, "template")) return `classnames[${n}] requires either class or template.`;
+                const l = o.class ?? o.template;
                 if ("string" != typeof l || !l.trim()) return `classnames[${n}] must have a non-empty class or template.`;
             }
             return null;
         }
-        function f(t, e, r, n) {
-            const i = d(t, {
+        function u(t, e, r, n) {
+            const i = c(t, {
                 allowAttr: !0
             });
             if (i) return i;
-            const s = "string" == typeof e ? e.trim() : "", a = "string" == typeof r ? r.trim() : "";
+            const s = "string" == typeof e ? e.trim() : "", o = "string" == typeof r ? r.trim() : "";
             if (Array.isArray(t) && t.some(t => "object" == typeof t)) for (const e of t) {
                 if ("string" == typeof e) continue;
-                const t = e.attr?.trim() || s || a;
+                const t = e.attr?.trim() || s || o;
                 if (!t) return "Conditional classnames require a class rule attribute or a content binding.";
                 if (n && !n.includes(t)) return `Unknown class rule attribute "${t}".`;
             }
             return null;
         }
-        function p(t, e = {}, r = null, {interpolateStatic: i = !0} = {}) {
+        function d(t, e = {}, r = null, {interpolateStatic: s = !0} = {}) {
             return (Array.isArray(t) ? t : t ? [ t ] : []).flatMap(t => {
                 if ("string" == typeof t) {
-                    const r = i ? (0, n.interpolateWithArgs)(t.trim(), e) : t.trim();
+                    const r = s ? (0, n.interpolateWithArgs)(t.trim(), e) : t.trim();
                     return r ? [ r ] : [];
                 }
-                const s = e[t.attr ?? r];
-                if (!c(t, e, r)) return [];
-                return [ (t.class ?? t.template).replaceAll("{{value}}", String(s)) ];
+                const o = e[t.attr ?? r];
+                if (!(0, i.matchesCondition)(t, e, r)) return [];
+                return [ (t.class ?? t.template).replaceAll("{{value}}", String(o)) ];
             });
         }
-        function m(t, e = null, {interpolateStatic: r = !0} = {}) {
+        function f(t, e = null, {interpolateStatic: r = !0} = {}) {
             return (Array.isArray(t) ? t : t ? [ t ] : []).map(t => {
                 if ("string" == typeof t) {
                     const e = t.trim();
                     return r && (0, n.interpolatedTextExpression)(e) || JSON.stringify(e);
                 }
-                const i = `values[${JSON.stringify(t.attr ?? e)}]`, s = `${JSON.stringify(t.class ?? t.template)}.replaceAll('{{value}}', String(${i}))`;
-                return `(${u(t, e)} ? ${s} : '')`;
+                const s = `values[${JSON.stringify(t.attr ?? e)}]`, o = `${JSON.stringify(t.class ?? t.template)}.replaceAll('{{value}}', String(${s}))`;
+                return `(${(0, i.conditionExpression)(t, e)} ? ${o} : '')`;
             });
         }
     },
-    11(t, e, r) {
+    24(t, e, r) {
         r.r(e), r.d(e, {
-            INTERPOLATION_RE: () => n,
-            interpolateWithArgs: () => o,
-            interpolatedTextExpression: () => l,
-            reactStyleObject: () => i,
-            styleObjectExpression: () => a
+            conditionExpression: () => o,
+            matchesCondition: () => s,
+            validateConditions: () => i
         });
-        const n = /\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}/g;
-        function i(t = {}, e) {
-            return Object.fromEntries(Object.entries(t).map(([t, r]) => [ t.startsWith("--") ? t : t.replace(/^-ms-/, "ms-").replace(/-([a-z])/g, (t, e) => e.toUpperCase()), void 0 === e ? r : s(r, e) ]));
+        const n = (t, e) => Object.prototype.hasOwnProperty.call(t, e);
+        function i(t, e) {
+            if (!n(t, "when") && !n(t, "notWhen")) return `${e} requires when or notWhen.`;
+            for (const r of [ "when", "notWhen" ]) {
+                if (n(t, r) && ![ "string", "number", "boolean" ].includes(typeof t[r])) return `${e}.${r} must be a string, number, or boolean.`;
+                if ("number" == typeof t[r] && !Number.isFinite(t[r])) return `${e}.${r} must be a finite number.`;
+            }
+            return null;
         }
-        function s(t, e) {
-            if ("string" != typeof t) return t;
-            const r = t.match(/^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/);
-            return r ? e[r[1]] ?? "" : o(t, e);
+        function s(t, e = {}, r = null) {
+            const i = e[t.attr ?? r];
+            return !(null == i || n(t, "when") && i !== t.when || n(t, "notWhen") && i === t.notWhen);
         }
-        function a(t = {}) {
-            return `{${Object.entries(i(t)).map(([t, e]) => {
-                const r = "string" == typeof e ? e.match(/^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/) : null, n = r ? `values.${r[1]} ?? ''` : "string" == typeof e ? l(e) : null;
-                return `${JSON.stringify(t)}: ${n ? `(${n})` : JSON.stringify(e)}`;
-            }).join(", ")}}`;
+        function o(t, e = null) {
+            const r = `values[${JSON.stringify(t.attr ?? e)}]`, i = [ `${r} != null` ];
+            return n(t, "when") && i.push(`${r} === ${JSON.stringify(t.when)}`), n(t, "notWhen") && i.push(`${r} !== ${JSON.stringify(t.notWhen)}`), i.join(" && ");
         }
-        function o(t, e = {}) {
-            return String(t ?? "").replace(n, (t, r) => e && void 0 !== e[r] && null !== e[r] ? String(e[r]) : "");
+    },
+    30(t, e, r) {
+        function n(t) {
+            return Math.min(t.textPosition ?? 0, t.children?.length ?? 0);
+        }
+        function i(t) {
+            return Boolean(t.text || t.bind?.trim());
+        }
+        function s(t, e, r) {
+            if (void 0 === r) return e;
+            const i = n(t);
+            return [ ...e.slice(0, i), r, ...e.slice(i) ];
+        }
+        r.r(e), r.d(e, {
+            hasInnerText: () => i,
+            innerTextPosition: () => n,
+            withInnerText: () => s
+        });
+    },
+    23(t, e, r) {
+        r.r(e), r.d(e, {
+            EMPTY_STYLE_REF_EXPRESSION: () => s,
+            INTERPOLATION_RE: () => i,
+            interpolateWithArgs: () => p,
+            interpolatedTextExpression: () => y,
+            reactStyleObject: () => c,
+            resolveStyleObject: () => a,
+            styleObjectExpression: () => f,
+            validateStyle: () => o
+        });
+        var n = r(24);
+        const i = /\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}/g, s = "(element) => { if (element?.getAttribute('style') === '') element.removeAttribute('style'); }";
+        function o(t, e) {
+            if (!t || "object" != typeof t || Array.isArray(t)) return "attrs.style must be an object.";
+            for (const [r, i] of Object.entries(t)) {
+                if (null === i || "object" != typeof i) continue;
+                const t = `attrs.style[${JSON.stringify(r)}]`;
+                if (Array.isArray(i) || Object.keys(i).some(t => ![ "attr", "when", "notWhen", "value" ].includes(t))) return `${t} must be a conditional rule with attr, when or notWhen, and value.`;
+                if ("string" != typeof i.attr || !i.attr.trim()) return `${t}.attr must identify the controlling attribute.`;
+                if (e && !e.includes(i.attr)) return `${t}: Unknown controlling attribute "${i.attr}".`;
+                const s = (0, n.validateConditions)(i, t);
+                if (s) return s;
+                if (![ "string", "number" ].includes(typeof i.value) || "number" == typeof i.value && !Number.isFinite(i.value)) return `${t}.value must be a string or finite number.`;
+            }
+            return null;
+        }
+        function a(t = {}, e) {
+            const r = o(t);
+            if (r) throw new Error(r);
+            return Object.fromEntries(Object.entries(t).flatMap(([t, r]) => {
+                if (null !== r && "object" == typeof r) {
+                    if (void 0 === e || !(0, n.matchesCondition)(r, e)) return [];
+                    r = r.value;
+                }
+                return [ [ t, void 0 === e ? r : d(r, e) ] ];
+            }));
         }
         function l(t) {
-            if (!t.match(n)) return null;
-            return `\`${t.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(n, (t, e) => `\${values.${e} ?? ''}`)}\``;
+            return t.startsWith("--") ? t : t.replace(/^-ms-/, "ms-").replace(/-([a-z])/g, (t, e) => e.toUpperCase());
+        }
+        function c(t = {}, e) {
+            return Object.fromEntries(Object.entries(a(t, e)).filter(([, t]) => u(t)).map(([t, e]) => [ l(t), e ]));
+        }
+        function u(t) {
+            return null != t && ("string" != typeof t || "" !== t.trim());
+        }
+        function d(t, e) {
+            if ("string" != typeof t) return t;
+            const r = t.match(/^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/);
+            return r ? e[r[1]] ?? "" : p(t, e);
+        }
+        function f(t = {}) {
+            const e = o(t);
+            if (e) throw new Error(e);
+            const r = Object.entries(t).filter(([, t]) => u(null !== t && "object" == typeof t ? t.value : t)), s = `{${r.map(([t, e]) => {
+                const r = JSON.stringify(l(t));
+                return null !== e && "object" == typeof e ? `...(${(0, n.conditionExpression)(e)} ? {${r}: ${m(e.value)}} : {})` : `${r}: ${m(e)}`;
+            }).join(", ")}}`;
+            return r.some(([, t]) => "object" == typeof t || "string" == typeof t && t.match(i)) ? `Object.fromEntries(Object.entries(${s}).filter(([, value]) => value != null && (typeof value !== 'string' || value.trim() !== '')))` : s;
+        }
+        function m(t) {
+            const e = "string" == typeof t ? t.match(/^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/) : null, r = e ? `values.${e[1]} ?? ''` : "string" == typeof t ? y(t) : null;
+            return r ? `(${r})` : JSON.stringify(t);
+        }
+        function p(t, e = {}) {
+            return String(t ?? "").replace(i, (t, r) => e && void 0 !== e[r] && null !== e[r] ? String(e[r]) : "");
+        }
+        function y(t) {
+            if (!t.match(i)) return null;
+            return `\`${t.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(i, (t, e) => `\${values.${e} ?? ''}`)}\``;
         }
     }
 }, i = {};
@@ -843,29 +945,29 @@ s.d = (t, e) => {
     }
 });
 
-let a = {};
+let o = {};
 
 (() => {
-    s.r(a), s.d(a, {
+    s.r(o), s.d(o, {
         createValidationDecorator: () => u,
         default: () => d
     });
-    var t = s(40), e = s(41), r = s(42), n = s(8), i = s(14), o = s(1);
+    var t = s(49), e = s(50), r = s(51), n = s(8), i = s(10), a = s(1);
     const l = new Map, c = (t = {}, e = {}, r) => {
         const n = {};
         return Object.entries(e).forEach(([e, i]) => {
             const s = i?.validation;
             if (!i?.name || i?.table?.disable || !s) return;
-            const {itemField: a, ...o} = s, l = t[e];
-            if (a && Array.isArray(l)) for (const t of l) {
+            const {itemField: o, ...a} = s, l = t[e];
+            if (o && Array.isArray(l)) for (const t of l) {
                 if (!t || "object" != typeof t) continue;
-                const e = r(t[a] ?? "", o);
+                const e = r(t[o] ?? "", a);
                 if (!e.valid) {
                     n[i.name] = `"${t.label || "Item"}": ${e.reason}`;
                     break;
                 }
-            } else if ("string" == typeof l || o.required) {
-                const t = r(l ?? "", o);
+            } else if ("string" == typeof l || a.required) {
+                const t = r(l ?? "", a);
                 t.valid || (n[i.name] = t.reason);
             }
         }), n;
@@ -873,7 +975,7 @@ let a = {};
     function u(e) {
         if ("function" != typeof e) throw new Error("A validation callback is required.");
         return (r, i) => {
-            const [s] = (0, t.useArgs)(), [a, u] = (0, t.useState)(null);
+            const [s] = (0, t.useArgs)(), [o, u] = (0, t.useState)(null);
             return (0, t.useEffect)(() => function(t, e, r) {
                 const i = t => {
                     t?.storyId === e && r(t.argTypes);
@@ -887,14 +989,14 @@ let a = {};
                     argTypes: t
                 });
             }), [ i.id ]), (0, t.useEffect)(() => {
-                const t = a?.storyId === i.id && a.argTypes || l.get(i.id) || {}, r = c(s, t, e);
+                const t = o?.storyId === i.id && o.argTypes || l.get(i.id) || {}, r = c(s, t, e);
                 try {
                     window.parent.__CAWEB_CONTROL_ERRORS__ = r, window.parent.dispatchEvent(new CustomEvent("caweb:control-errors"));
                 } catch (t) {
                     if ("SecurityError" !== t?.name) throw t;
                     console.warn("Control validation cannot access a cross-origin parent frame.", t);
                 }
-            }, [ s, i.id, a ]), (0, o.jsxDEV)(r, {}, void 0, !1);
+            }, [ s, i.id, o ]), (0, a.jsxDEV)(r, {}, void 0, !1);
         };
     }
     const d = {
@@ -921,14 +1023,14 @@ let a = {};
                 Object.keys(r).forEach(e => {
                     const n = e.match(/^__(.+)_includes_(.+)$/);
                     if (!n) return;
-                    const [, i, s] = n, a = r[i], o = Array.isArray(a) && a.some(t => ((t, e) => "string" == typeof t ? t === e : Boolean(t && "object" == typeof t && t.platform === e))(t, s));
-                    Boolean(r[e]) !== o && (t[e] = o);
+                    const [, i, s] = n, o = r[i], a = Array.isArray(o) && o.some(t => ((t, e) => "string" == typeof t ? t === e : Boolean(t && "object" == typeof t && t.platform === e))(t, s));
+                    Boolean(r[e]) !== a && (t[e] = a);
                 }), Object.keys(t).length > 0 && n(t);
-            }, [ r, n ]), (0, o.jsxDEV)(e, {}, void 0, !1);
+            }, [ r, n ]), (0, a.jsxDEV)(e, {}, void 0, !1);
         }, e.elementBuilderPreviewDecorator, r.scssBuilderPreviewDecorator ]
     };
 })();
 
-const o = a.createValidationDecorator, l = a.default;
+const a = o.createValidationDecorator, l = o.default;
 
-export { o as createValidationDecorator, l as default };
+export { a as createValidationDecorator, l as default };

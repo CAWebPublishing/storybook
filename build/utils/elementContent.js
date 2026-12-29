@@ -1,0 +1,1 @@
+export function innerTextPosition(n){return Math.min(n.textPosition??0,n.children?.length??0)}export function hasInnerText(n){return!!(n.text||n.bind?.trim())}export function withInnerText(n,t,e){if(e===void 0)return t;let i=innerTextPosition(n);return[...t.slice(0,i),e,...t.slice(i)]}

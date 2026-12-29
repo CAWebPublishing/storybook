@@ -1,0 +1,1 @@
+import{addons as r}from"storybook/manager-api";import{registerControlsPreviewPanel as e}from"./addons/attribute-builder/controlsPreviewPanel.jsx";r.register(`caweb/icon-controls`,()=>{e()});
