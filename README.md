@@ -3,6 +3,8 @@
 Reusable Attribute Builder, Element Builder, SCSS Builder, panel splitting,
 preview decorators, development middleware, and component metadata schemas.
 
+New consumers can start with the [getting-started guide](./GETSTARTED.md).
+
 ## Compatibility and dependencies
 
 The supported stack is Storybook 11.1.x, React 18/19, and Vite 6.3 or
@@ -14,11 +16,14 @@ The package does not depend on `@caweb/design-system`, Bootstrap, or any project
 components, stories, header/footer, scripts, or styles.
 
 ```bash
-npm install --save-dev @caweb/storybook vite \
-  storybook@11.1.0 @storybook/react-vite@11.1.0
+npm install --save-dev @caweb/storybook
 ```
 
-React/ReactDOM must also be installed by the consuming project.
+npm 7 and newer automatically install compatible peer dependencies when the
+consumer does not already provide them. Other package managers may require
+installing the compatible Storybook, React/ReactDOM, and Vite peers explicitly.
+The consuming project owns these host packages; they are not bundled into
+`@caweb/storybook`.
 
 ## Project attribute bindings
 
@@ -59,18 +64,31 @@ parameters: {
 
 Project definitions live in
 `storybook-pages/settings/<namespace>/attributes.json`; values live under
-`<namespace>` in root `attributes.json`. Attribute Builder reuses its editors,
+`<namespace>` in root `attributes.json`. Omit `namespace` to target the root
+project object using `storybook-pages/settings/attributes.json`. Root targets
+only edit declared fields and refuse to create a field that would overwrite an
+undeclared root value. Attribute Builder reuses its editors,
 validation, CRUD, ordering, and Undo Delete without generating component files.
 Controls saves go to `/__caweb/project-values` rather than rewriting the story.
 An optional local `parameters.caweb.projectValuesEndpoint` selects a dedicated
 CAWeb value-save API with additional domain validation; it receives the field
 values directly. Generic saves validate field types and declared choices.
 All project writes require same-origin JSON requests.
+For project-specific generated files, `caweb.prepareProjectChanges` may return
+additional existing file changes (`path`, `original`, and `content`) from
+`{ target, previous, next }`. Attribute Builder and generic project-value saves
+check and apply these changes in the same transaction as the project values.
+Custom project forms can emit `PROJECT_VALUES_PERSISTED_EVENT` after their API
+save to rebase the current Controls baseline, including the saved values and
+the previous args. The manager acknowledges with
+`PROJECT_VALUES_PERSISTED_RESULT_EVENT`; newer edits are retained.
 Array/object attributes can declare nested `fields`. Attribute Builder reuses
 its field editors for these definitions; nested `defaultValue` entries are
 new-item templates, not existing instance values. An array field can set
 `recursive: true` to reuse its enclosing fields. Project saves validate nested
-types, required fields, and choices.
+types, required fields, and choices. In the friendly editor, array items start
+collapsed and can be expanded independently; items with a `label` field show
+that value in the summary.
 
 Component stories can declare
 `{ scope: 'component', componentDir: 'src/components/card' }`. Existing stories
@@ -264,8 +282,7 @@ by the root config's location.
 `caweb.iconSelection` is the optional local file path of the shared IcoMoon
 `selection.json` catalog used by all Icon Picker controls. Relative paths resolve
 from the root config's directory; absolute paths within the project are also
-accepted. The deprecated top-level `iconSelection` remains a fallback with a
-warning; `caweb.iconSelection` takes precedence when both are set.
+accepted. Configure the catalog only as `caweb.iconSelection`.
 
 Paths cannot escape `rootDir`, and an installed `node_modules` directory cannot
 be used as the consumer root. Disable `scss` when a project does not use the
@@ -329,6 +346,11 @@ Stories can import metadata helpers through the public API:
 import { buildArgTypes, buildArgs, applyPriorityOrder } from '@caweb/storybook/utils/buildArgTypes.js';
 ```
 
+`buildArgTypes` maps attribute metadata and saved defaults to Storybook controls,
+while `buildArgs` creates the initial story args. `applyPriorityOrder` sorts
+controls by category and configured priority, returning aligned `argTypes` and
+`args` for Storybook.
+
 Other reusable modules are exported under `utils/*` and `addons/*`. Original
 sources are available under `source/*` for debugging and regression tests.
 Runtime browser entry points are precompiled, so consumers need not transpile
@@ -363,6 +385,11 @@ CLI options include `--root-dir`, repeated `--roots`, and `--schema-path`.
 Generation writes a consumer-local copy; checking reports schema drift and
 invalid attributes without rewriting files. The canonical JSON is generated
 from `buildSchema` during package compilation, not maintained separately.
+
+## Tests
+
+See the [test guide](./tests/README.md) for coverage by file and commands to run
+each test file or an individual named case.
 
 ## Development and releases
 

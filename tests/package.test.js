@@ -68,8 +68,10 @@ function fixture(t) {
 test('a clean package retains the schema executable after its prepack build', (t) => {
   const project = fixture(t);
   const source = path.resolve(import.meta.dirname, '..');
-  for (const entry of ['package.json', 'bin', 'src', 'webpack.config.js']) {
-    fs.cpSync(path.join(source, entry), path.join(project, entry), { recursive: true });
+  for (const entry of ['package.json', 'bin', 'src', 'webpack.config.js', 'GETSTARTED.md', 'tests/README.md']) {
+    const target = path.join(project, entry);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.cpSync(path.join(source, entry), target, { recursive: true });
   }
   const packageJson = path.join(project, 'package.json');
   const packageManifest = JSON.parse(fs.readFileSync(packageJson, 'utf8'));
@@ -110,6 +112,8 @@ test('a clean package retains the schema executable after its prepack build', (t
   const packageDir = path.join(project, 'package');
   const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'));
   assert.equal(manifest.bin['caweb-schema'], 'bin/caweb-schema.js');
+  assert.ok(fs.existsSync(path.join(packageDir, 'GETSTARTED.md')));
+  assert.ok(fs.existsSync(path.join(packageDir, 'tests/README.md')));
   const consumer = path.join(project, 'consumer');
   component(consumer, 'Title');
   const executable = path.join(packageDir, manifest.bin['caweb-schema']);

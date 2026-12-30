@@ -5,6 +5,13 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Document each test file's coverage and independent commands in `tests/README.md`, link it from the README, and include the guide in the published package.
+- Add a consumer getting-started guide, link it from the package README, and include it in the published package.
+- Document single-package installation with npm's automatic peer dependency resolution.
+- Document the behavior and return values of the public story metadata helpers.
+- Make friendly-editor array items independently collapsible, with labeled summaries.
+- Support root project targets without a namespace, preserving unrelated values and synchronizing custom form saves with Controls.
+- Allow projects to include conflict-checked generated output in Attribute Builder project-value transactions.
 - Export a shared friendly editor for component and project stories, with metadata-driven nested fields, story-scoped save acknowledgements, and native Controls persistence.
 - Add shared array/object field editors with nested metadata, new-item defaults, recursive field reuse, and nested project-value validation.
 - Support explicit component/project attribute targets, with namespaced project metadata/value CRUD and Controls saves, isolated editor state and deletion history, and component-only Element/SCSS Builder guards.
@@ -80,6 +87,10 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Preserve external import whitespace required by Storybook's Vite globals plugin.
 
 ### Changed
+- Link each builder's guide from the getting-started document.
+- Simplify the project Controls save explanation in the getting-started guide.
+- Remove the deprecated top-level `iconSelection` fallback and warning; configure the catalog with `caweb.iconSelection`.
+- Place the nested field removal button next to the field selector in Attribute Builder.
 - Center the content-width Add Class button in all shared addon classname editors.
 - Always enable Element Builder and SCSS Builder live previews, without a toggle.
 - Save Element Builder output without prompting before replacing existing HTML or JSX.
