@@ -60,18 +60,21 @@ function ArrayFields({ items, onChange, name, fields, project, onError, indices 
       const itemIndices = [...indices, index];
       const position = itemIndices.map((part) => part + 1).join('.');
       const valid = item && typeof item === 'object' && !Array.isArray(item);
-      return <fieldset key={path} className="border rounded p-3 mb-3">
-        <legend className="h6 px-2 w-auto">{indices.length ? childLabel : itemLabel} {index + 1}</legend>
-        {valid ? <>
-          <MetadataFields values={item} attributes={fields} project={project} prefix={`${path}-`}
+      const entryLabel = indices.length ? childLabel : itemLabel;
+      return <details key={path} className="border rounded p-3 mb-3">
+        <summary className="h6">{entryLabel} {position}{valid && typeof item.label === 'string' && item.label.trim()
+          ? `: ${item.label}` : ''}</summary>
+        <div className="mt-3">
+          {valid ? <MetadataFields values={item} attributes={fields} project={project} prefix={`${path}-`}
             indices={itemIndices} onChange={(patch) => update(index, patch)} onError={onError}
             icons={icons} idPrefix={idPrefix} itemLabel={itemLabel} childLabel={childLabel} />
-        </> : <p className="text-danger">This entry must be an object. Correct it in Controls or remove it.</p>}
-        <button type="button" className="btn btn-outline-danger btn-sm" aria-label={`Remove ${(indices.length ? childLabel : itemLabel).toLowerCase()} ${position}`}
-          onClick={() => onChange(items.filter((entry, position) => position !== index))}>
-          Remove item
-        </button>
-      </fieldset>;
+            : <p className="text-danger">This entry must be an object. Correct it in Controls or remove it.</p>}
+          <button type="button" className="btn btn-outline-danger btn-sm" aria-label={`Remove ${entryLabel.toLowerCase()} ${position}`}
+            onClick={() => onChange(items.filter((entry, position) => position !== index))}>
+            Remove item
+          </button>
+        </div>
+      </details>;
     })}
     <button type="button" className="btn btn-outline-primary" aria-label={indices.length
       ? `Add ${childLabel.toLowerCase()} to ${indices.map((part) => part + 1).join('.')}` : `Add ${itemLabel.toLowerCase()}`}
