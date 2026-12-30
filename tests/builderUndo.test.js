@@ -457,8 +457,12 @@ test('Attribute Builder edits and adds nested fields with live metadata and bloc
   let external;
   const child = app.mount(editor().type, () => external || editor().props);
   app.flush();
+  assert.equal(app.find(child, (node) => node.type === 'button' && node.props.children === 'Remove field').length, 0);
   app.find(child, (node) => node.type === 'select')[0].props.onChange({ target: { value: 'label' } });
   app.flush();
+  const fieldRow = app.find(child, (node) => node.type === 'div' && node.props.style?.display === 'flex' &&
+    Array.isArray(node.props.children) && node.props.children.some((item) => item?.props?.['aria-label'] === 'Nested attribute field'))[0];
+  assert.equal(fieldRow.props.children[1].props.children, 'Remove field');
   const core = () => app.find(child, (node) => node.type?.name === 'CoreControlSection')[0];
   core().props.update('control', 'radio');
   app.flush();
@@ -497,6 +501,10 @@ test('Attribute Builder edits and adds nested fields with live metadata and bloc
   app.flush();
   assert.equal(app.requests.length, before);
   assert.match(JSON.stringify(parent.tree), /description.*required/i);
+  app.find(child, (node) => node.type === 'button' && node.props.children === 'Remove field')[0].props.onClick();
+  app.flush();
+  assert.equal(Object.hasOwn(events.findLast((payload) => payload.attributes).attributes.items.fields, 'target'), false);
+  assert.equal(app.find(child, (node) => node.type === 'button' && node.props.children === 'Remove field').length, 0);
 });
 
 test('Attribute Builder routes project metadata and events explicitly without loading component elements', async () => {

@@ -71,20 +71,23 @@ export default function AttributeFieldsEditor({ form: parent, update: updatePare
     <legend style={legendStyle}>{parent.type === 'array' ? 'Item fields' : 'Object fields'}</legend>
     <p>Field edits preview immediately when valid. Save the parent attribute to persist them.
       Removing or renaming definitions does not remove existing item values; adjust those in Controls.</p>
-    <select style={inputStyle} aria-label="Nested attribute field" value={selected} onChange={(event) => select(event.target.value)}>
-      <option value="">+ New field</option>
-      {getOrderedAttributeKeys(fields).map((key) => <option key={key} value={key}>Edit: {key}</option>)}
-    </select>
-    {selected && <button type="button" onClick={() => {
-      const next = { ...fields };
-      delete next[selected];
-      published.current = { key: parent.key, fields: next };
-      updateParent('extraFields', { ...parent.extraFields, fields: next });
-      setSelected('');
-      setForm(createNewAttributeForm('', next));
-      setError('');
-      setNestedError('');
-    }}>Remove field</button>}
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', width: '100%' }}>
+      <select style={{ ...inputStyle, width: 'auto', flex: '1 1 180px', minWidth: 0 }}
+        aria-label="Nested attribute field" value={selected} onChange={(event) => select(event.target.value)}>
+        <option value="">+ New field</option>
+        {getOrderedAttributeKeys(fields).map((key) => <option key={key} value={key}>Edit: {key}</option>)}
+      </select>
+      {selected && <button type="button" onClick={() => {
+        const next = { ...fields };
+        delete next[selected];
+        published.current = { key: parent.key, fields: next };
+        updateParent('extraFields', { ...parent.extraFields, fields: next });
+        setSelected('');
+        setForm(createNewAttributeForm('', next));
+        setError('');
+        setNestedError('');
+      }}>Remove field</button>}
+    </div>
     <CoreControlSection form={form} update={update} />
     <OptionsAndConditionSection form={form} update={update} attrKeys={Object.keys(fields)} projectKeys={projectKeys} />
     <ValidationSection form={form} update={update} />
