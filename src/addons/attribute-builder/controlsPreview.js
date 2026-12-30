@@ -1,5 +1,5 @@
 import { applyPriorityOrder, buildArgTypes } from '../../utils/buildArgTypes.js';
-import { CONTROLS_PREVIEW_EVENT } from '../shared/events.js';
+import { CONTROLS_PREVIEW_EVENT, PROJECT_VALUES_SAVED_EVENT } from '../shared/events.js';
 import { matchesArrayControlCondition, parseArrayConditionMirror } from '../../utils/includesMirror.js';
 import { normalizeAttributeTarget } from '../../utils/attributeTarget.js';
 
@@ -36,6 +36,7 @@ export async function saveControlsStory(api, saveStory, onSaved) {
       throw new Error('The server did not return the saved project values.');
     }
     await api.updateStory(story.id, { initialArgs: savedArgs });
+    api.emit?.(PROJECT_VALUES_SAVED_EVENT, { storyId: story.id, args: savedArgs });
     onSaved?.(savedArgs);
     return result;
   }
@@ -57,6 +58,28 @@ export async function saveControlsStory(api, saveStory, onSaved) {
   const result = await saveStory();
   onSaved?.(savedArgs);
   return result;
+}
+
+/** Rebase Controls after a project form has already persisted selected values. */
+export async function syncPersistedProjectValues(api, payload) {
+  const story = api.getCurrentStoryData();
+  if (!story || story.type !== 'story' || story.refId || payload?.storyId !== story.id ||
+      normalizeAttributeTarget(story.parameters?.caweb?.attributeTarget).scope !== 'project') {
+    throw new Error('Controls synchronization requires the current local project story.');
+  }
+  const { values, previous } = payload;
+  if (!values || typeof values !== 'object' || Array.isArray(values) ||
+      !previous || typeof previous !== 'object' || Array.isArray(previous) ||
+      Object.keys(values).some((key) => !Object.hasOwn(story.argTypes || {}, key) || !Object.hasOwn(previous, key))) {
+    throw new Error('Invalid saved project values.');
+  }
+  const initialArgs = { ...story.initialArgs, ...values };
+  await api.updateStory(story.id, { initialArgs });
+  const current = api.getCurrentStoryData();
+  const updates = current?.id === story.id ? Object.fromEntries(Object.entries(values).filter(([key]) =>
+    JSON.stringify(current.args?.[key]) === JSON.stringify(previous[key]))) : {};
+  if (Object.keys(updates).length) api.updateStoryArgs(current, updates);
+  api.emit?.(PROJECT_VALUES_SAVED_EVENT, { storyId: story.id, args: values });
 }
 
 /** Merge generated arg types with user settings while keeping the control editable. */

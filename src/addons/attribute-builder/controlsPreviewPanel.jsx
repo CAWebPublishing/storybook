@@ -4,8 +4,9 @@ import { addons, types, useParameter, useStorybookApi } from 'storybook/manager-
 import { STORY_ARGS_UPDATED } from 'storybook/internal/core-events';
 import { Bar } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
-import { CONTROLS_PREVIEW_EVENT, FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT } from '../shared/events.js';
-import { saveControlsStory } from './controlsPreview.js';
+import { CONTROLS_PREVIEW_EVENT, FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT,
+  PROJECT_VALUES_PERSISTED_EVENT, PROJECT_VALUES_PERSISTED_RESULT_EVENT } from '../shared/events.js';
+import { saveControlsStory, syncPersistedProjectValues } from './controlsPreview.js';
 import IconControls from './IconControls.jsx';
 import DeleteStory, { canDeleteStory } from './DeleteStory.jsx';
 
@@ -39,8 +40,27 @@ function FriendlySaveBridge({ api, saveStory, children }) {
         queueMicrotask(() => pendingSaves.delete(payload.requestId));
       }
     };
+    /** Rebase only the current story after a domain-specific form save. */
+    const persisted = async (payload) => {
+      if (payload?.storyId !== api.getCurrentStoryData()?.id || typeof payload.requestId !== 'string' ||
+          pendingSaves.has(payload.requestId)) return;
+      pendingSaves.add(payload.requestId);
+      try {
+        await syncPersistedProjectValues(api, payload);
+        channel.emit(PROJECT_VALUES_PERSISTED_RESULT_EVENT, { storyId: payload.storyId, requestId: payload.requestId, ok: true });
+      } catch (error) {
+        channel.emit(PROJECT_VALUES_PERSISTED_RESULT_EVENT, { storyId: payload.storyId, requestId: payload.requestId,
+          ok: false, error: error.message });
+      } finally {
+        queueMicrotask(() => pendingSaves.delete(payload.requestId));
+      }
+    };
     channel.on(FRIENDLY_EDITOR_SAVE_EVENT, save);
-    return () => channel.off(FRIENDLY_EDITOR_SAVE_EVENT, save);
+    channel.on(PROJECT_VALUES_PERSISTED_EVENT, persisted);
+    return () => {
+      channel.off(FRIENDLY_EDITOR_SAVE_EVENT, save);
+      channel.off(PROJECT_VALUES_PERSISTED_EVENT, persisted);
+    };
   }, [api, saveStory]);
   return children;
 }

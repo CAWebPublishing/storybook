@@ -14,7 +14,8 @@ export function createMiddleware(options = {}) {
   const builders = { attributes: true, elements: true, scss: true, ...options.builders };
   return (router) => {
     registerStoryDeleteMiddleware(router, paths);
-    if (builders.attributes) registerAttributesMiddleware(router, { ...paths, divi: options.divi === true });
+    if (builders.attributes) registerAttributesMiddleware(router, { ...paths, divi: options.divi === true,
+      prepareProjectChanges: options.prepareProjectChanges });
     if (builders.elements) registerElementsMiddleware(router, paths);
     if (builders.scss) registerScssMiddleware(router, paths);
   };

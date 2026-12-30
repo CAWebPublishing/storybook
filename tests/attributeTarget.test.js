@@ -8,7 +8,54 @@ import React from 'react';
 import { build } from 'esbuild';
 import { normalizeAttributeTarget, attributeTargetKey } from '../src/utils/attributeTarget.js';
 import { registerAttributesMiddleware } from '../src/utils/attributesApi.js';
-import { saveControlsStory } from '../src/addons/attribute-builder/controlsPreview.js';
+import { saveControlsStory, syncPersistedProjectValues } from '../src/addons/attribute-builder/controlsPreview.js';
+
+test('root project targets edit only declared root values and preserve other namespaces', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-project-root-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const definitions = path.join(root, 'storybook-pages/settings/attributes.json');
+  fs.mkdirSync(path.dirname(definitions), { recursive: true });
+  const definition = { label: 'Logo', description: 'Project logo.', type: 'string', control: 'text' };
+  fs.writeFileSync(definitions, JSON.stringify({ logo: definition }));
+  const file = path.join(root, 'attributes.json');
+  const original = { logo: 'before', google: { search: 'kept' }, unrelated: 'kept' };
+  fs.writeFileSync(file, JSON.stringify(original));
+  const handlers = new Map();
+  const app = Object.fromEntries(['get', 'post', 'put', 'delete'].map((method) =>
+    [method, (url, handler) => handlers.set(`${method.toUpperCase()} ${url}`, handler)]));
+  registerAttributesMiddleware(app, { rootDir: root });
+  const target = { scope: 'project' };
+  /** Invoke the real attribute middleware with a same-origin request. */
+  const request = async (method, endpoint, body) => {
+    const req = Readable.from(body === undefined ? [] : [JSON.stringify(body)]);
+    Object.assign(req, { method, url: endpoint, headers: {
+      origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json',
+    } });
+    let payload;
+    const res = { setHeader() {}, end(value) { payload = JSON.parse(value); } };
+    await handlers.get(`${method} ${endpoint.split('?')[0]}`)(req, res);
+    return { status: res.statusCode, payload };
+  };
+  assert.deepEqual(normalizeAttributeTarget(target), target);
+  assert.notEqual(attributeTargetKey(target), attributeTargetKey({ scope: 'project', namespace: 'undefined' }));
+  const loaded = await request('GET', `/__caweb/attributes?target=${encodeURIComponent(JSON.stringify(target))}`);
+  assert.deepEqual(loaded.payload.defaults, { logo: 'before' });
+  assert.equal((await request('PUT', '/__caweb/project-values', { target, values: { logo: 'after' } })).status, 200);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...original, logo: 'after' });
+  assert.equal((await request('POST', '/__caweb/attributes', {
+    target, key: 'unrelated', definition, defaultValue: 'overwrite',
+  })).status, 409);
+  assert.equal((await request('POST', '/__caweb/attributes', {
+    target, key: 'extra', definition, defaultValue: 'created',
+  })).status, 200);
+  const deleted = await request('DELETE', '/__caweb/attributes', { target, key: 'extra' });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...original, logo: 'after' });
+  assert.equal((await request('POST', '/__caweb/attributes/restore', {
+    target, restoreToken: deleted.payload.restoreToken,
+  })).status, 200);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...original, logo: 'after', extra: 'created' });
+});
 
 test('explicit targets isolate project CRUD, values, ordering and deletion history from components', async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-project-target-')));
@@ -161,6 +208,33 @@ test('Controls save project values without invoking native story-file saving and
   delete story.parameters;
   await saveControlsStory(api, () => { nativeSaves += 1; });
   assert.equal(nativeSaves, 1);
+});
+
+test('external project saves rebase Controls without overwriting newer edits', async () => {
+  const story = { id: 'header', type: 'story', args: { logo: 'old', logoAlt: 'newer', extra: 'draft' },
+    initialArgs: { logo: 'old', logoAlt: 'old alt', extra: 'saved' },
+    argTypes: { logo: {}, logoAlt: {}, extra: {} }, parameters: { caweb: { attributeTarget: { scope: 'project' } } } };
+  const updates = [];
+  const events = [];
+  const api = { getCurrentStoryData: () => story,
+    updateStory: async (id, patch) => updates.push({ id, patch }),
+    updateStoryArgs: (current, patch) => updates.push({ current, patch }),
+    emit: (...args) => events.push(args) };
+  await syncPersistedProjectValues(api, { storyId: story.id,
+    previous: { logo: 'old', logoAlt: 'edited' }, values: { logo: 'uploaded', logoAlt: 'edited' } });
+  assert.deepEqual(updates[0].patch.initialArgs, { logo: 'uploaded', logoAlt: 'edited', extra: 'saved' });
+  assert.deepEqual(updates[1].patch, { logo: 'uploaded' });
+  assert.equal(events[0][1].args.logoAlt, 'edited');
+  await assert.rejects(syncPersistedProjectValues(api, { storyId: story.id,
+    previous: { unrelated: 'a' }, values: { unrelated: 'b' } }), /Invalid saved project values/);
+  let release;
+  const pending = syncPersistedProjectValues({
+    ...api, updateStory: () => new Promise((resolve) => { release = resolve; }),
+  }, { storyId: story.id, previous: { logo: 'old' }, values: { logo: 'uploaded' } });
+  story.args.logo = 'edited while synchronizing';
+  release();
+  await pending;
+  assert.equal(updates.length, 2, 'An edit made during baseline synchronization must not be overwritten');
 });
 
 test('builder target boundary blocks component-only panels for project stories and preserves legacy stories', async () => {

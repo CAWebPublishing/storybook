@@ -16,7 +16,8 @@ import { previewHtml, previewJsx } from '@caweb/storybook/addons/element-builder
 import { clearControlsPreview, refreshControlsPreview, saveControlsStory, sendControlsPreview, updateControlsPreview } from '@caweb/storybook/addons/attribute-builder/controlsPreview.js';
 import { buildArgTypes } from '@caweb/storybook/utils/buildArgTypes.js';
 import { ATTRIBUTES_UPDATED_EVENT, CONTROLS_PREVIEW_EVENT, CONTROLS_PREVIEW_READY_EVENT, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
-import { NESTED_CONTROLS_EVENT, NESTED_CONTROLS_READY_EVENT, FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT } from '../src/addons/shared/events.js';
+import { NESTED_CONTROLS_EVENT, NESTED_CONTROLS_READY_EVENT, FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT,
+  PROJECT_VALUES_PERSISTED_EVENT, PROJECT_VALUES_PERSISTED_RESULT_EVENT } from '../src/addons/shared/events.js';
 import { clearControlsPreview as clearSourceControlsPreview, sendControlsPreview as sendSourceControlsPreview, updateControlsPreview as updateSourceControlsPreview,
   saveControlsStory as saveSourceControlsStory } from '../src/addons/attribute-builder/controlsPreview.js';
 
@@ -642,7 +643,7 @@ test('Controls renders category and priority drafts even when the manager skips 
     useEffect: (effect) => { if (!cleanup) cleanup = effect(); },
   };
   const panelSource = fs.readFileSync(new URL('../src/addons/attribute-builder/controlsPreviewPanel.jsx', import.meta.url), 'utf8')
-    .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+    .replace(/^import [\s\S]*?;\n/gm, '').replace(/^export /gm, '');
   const { code } = await transformAsync(panelSource, {
     babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
   });
@@ -789,6 +790,7 @@ test('friendly saves use existing component/project persistence, reject stale ar
     const api = { getCurrentStoryData: () => story,
       updateStory: async (_id, patch) => Object.assign(story, patch), updateStoryArgs() {} };
     let writes = 0;
+    let synchronizations = 0;
     let fail = false;
     globalThis.fetch = async (_url, options) => {
       writes += 1;
@@ -799,9 +801,11 @@ test('friendly saves use existing component/project persistence, reject stale ar
     };
     const Bridge = Function('useEffect', 'addons', 'saveControlsStory', 'pendingSaves',
       'FRIENDLY_EDITOR_SAVE_EVENT', 'FRIENDLY_EDITOR_SAVE_RESULT_EVENT',
+      'PROJECT_VALUES_PERSISTED_EVENT', 'PROJECT_VALUES_PERSISTED_RESULT_EVENT', 'syncPersistedProjectValues',
       `${source.slice(start, end)}\nreturn FriendlySaveBridge;`)(
       (effect) => cleanups.push(effect()), { getChannel: () => channel }, saveSourceControlsStory, new Set(),
-      FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT);
+      FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT,
+      PROJECT_VALUES_PERSISTED_EVENT, PROJECT_VALUES_PERSISTED_RESULT_EVENT, async () => { synchronizations += 1; });
     /** Emulate the native component Save callback after its persistence response. */
     const saveStory = async () => { writes += 1; if (fail) throw new Error('Disk full'); };
     Bridge({ api, saveStory, children: null });
@@ -826,8 +830,15 @@ test('friendly saves use existing component/project persistence, reject stale ar
     assert.equal(failed.ok, false);
     assert.match(failed.error, /Disk full/);
     assert.equal(writes, 2);
+    const synced = await new Promise((resolve) => {
+      channel.once(PROJECT_VALUES_PERSISTED_RESULT_EVENT, resolve);
+      channel.emit(PROJECT_VALUES_PERSISTED_EVENT, { storyId: story.id, requestId: 'external' });
+    });
+    assert.equal(synced.ok, true);
+    assert.equal(synchronizations, 1);
     cleanups.forEach((cleanup) => cleanup());
     assert.equal(channel.listenerCount(FRIENDLY_EDITOR_SAVE_EVENT), 0);
+    assert.equal(channel.listenerCount(PROJECT_VALUES_PERSISTED_EVENT), 0);
   }
 });
 

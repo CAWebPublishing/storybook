@@ -7,11 +7,12 @@ export function normalizeAttributeTarget(target) {
   }
   if (target.scope === 'project') {
     if (Object.keys(target).some((key) => !['scope', 'namespace'].includes(key)) ||
-        typeof target.namespace !== 'string' || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(target.namespace) ||
-        ['constructor', 'prototype'].includes(target.namespace)) {
-      throw new Error('A project attribute target requires a lowercase namespace, not a component directory.');
+        (target.namespace !== undefined && (typeof target.namespace !== 'string' ||
+          !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(target.namespace) ||
+          ['constructor', 'prototype'].includes(target.namespace)))) {
+      throw new Error('A project attribute target requires an optional lowercase namespace, not a component directory.');
     }
-    return { scope: 'project', namespace: target.namespace };
+    return target.namespace === undefined ? { scope: 'project' } : { scope: 'project', namespace: target.namespace };
   }
   if (target.scope === 'component') {
     if (Object.keys(target).some((key) => !['scope', 'componentDir'].includes(key)) ||
@@ -28,7 +29,7 @@ export function normalizeAttributeTarget(target) {
 /** Identify editor state and synchronization events separately for each target. */
 export function attributeTargetKey(target) {
   const value = normalizeAttributeTarget(target);
-  return value.scope === 'project' ? `project:${value.namespace}` : value.componentDir;
+  return value.scope === 'project' ? `project:${value.namespace ?? ''}` : value.componentDir;
 }
 
 /** Validate a project value map against its declared field types and choices. */

@@ -333,7 +333,29 @@ export function registerAttributesMiddleware(app, options = {}) {
   const paths = resolveProjectOptions(options);
   const { rootDir, roots, storyRoots } = paths;
   const diviEnabled = options.divi === true;
+  if (options.prepareProjectChanges !== undefined && typeof options.prepareProjectChanges !== 'function') {
+    throw new Error('prepareProjectChanges must be a function.');
+  }
   const deletedAttributes = new Map();
+  /** Include consumer-specific project output in the same checked transaction. */
+  const applyStorageChanges = (storage, changes) => {
+    const projectChange = storage.project && changes.find((change) => change.path === storage.defaultsPath);
+    if (projectChange && options.prepareProjectChanges) {
+      const additional = options.prepareProjectChanges({
+        target: storage.target,
+        previous: JSON.parse(projectChange.original || '{}'),
+        next: JSON.parse(projectChange.content),
+      });
+      if (!Array.isArray(additional) || additional.some((change) =>
+        !change || typeof change.path !== 'string' || typeof change.content !== 'string' ||
+        typeof change.original !== 'string' || changes.some((existing) => existing.path === change.path)) ||
+        new Set(additional.map((change) => change.path)).size !== additional.length) {
+        throw new Error('prepareProjectChanges must return distinct existing file changes.');
+      }
+      changes = [...changes, ...additional];
+    }
+    applyFileChanges(changes);
+  };
   /** Resolve metadata independently of values, preserving legacy component requests. */
   const storageFor = (input, req) => {
     let target;
@@ -345,8 +367,9 @@ export function registerAttributesMiddleware(app, options = {}) {
     }
     const project = target?.scope === 'project';
     const componentDir = target?.componentDir || input.componentDir;
-    const dir = project ? path.join(rootDir, 'storybook-pages/settings', target.namespace)
+    const dir = project ? path.join(rootDir, 'storybook-pages/settings', target.namespace ?? '')
       : path.resolve(rootDir, componentDir || '');
+    let definitions;
     if (project) {
       if (!isInsideComponentRoots(dir, [rootDir]) ||
           !isInsideComponentRoots(dir, [path.join(rootDir, 'storybook-pages/settings')])) {
@@ -355,9 +378,9 @@ export function registerAttributesMiddleware(app, options = {}) {
       assertLocalComponentFiles(dir, ['attributes.json']);
       assertLocalComponentFiles(rootDir, ['attributes.json']);
       if (!fs.existsSync(path.join(dir, 'attributes.json'))) {
-        throw Object.assign(new Error(`Missing project attribute definitions for ${target.namespace}.`), { statusCode: 404 });
+        throw Object.assign(new Error(`Missing project attribute definitions for ${target.namespace ?? 'the project root'}.`), { statusCode: 404 });
       }
-      const definitions = readOrderedJsonFile(path.join(dir, 'attributes.json')).data;
+      definitions = readOrderedJsonFile(path.join(dir, 'attributes.json')).data;
       if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) {
         throw new Error('Project definitions must be a JSON object.');
       }
@@ -382,12 +405,17 @@ export function registerAttributesMiddleware(app, options = {}) {
     const defaultsPath = project ? path.join(rootDir, 'attributes.json') : path.join(dir, 'default-attributes.json');
     return {
       dir, project, target, attrsPath: path.join(dir, 'attributes.json'), defaultsPath,
-      /** Read only this namespace's values while retaining the complete original file. */
+      /** Read declared root fields or the selected namespace without losing other values. */
       readDefaults() {
         const stored = readOrderedJsonFile(defaultsPath);
         if (!project) return stored;
         if (!stored.data || typeof stored.data !== 'object' || Array.isArray(stored.data)) {
           throw new Error('Project attributes must be a JSON object.');
+        }
+        if (target.namespace === undefined) {
+          return { ...stored, data: Object.fromEntries(Object.keys(definitions)
+            .filter((key) => key !== 'attrs' && Object.hasOwn(stored.data, key))
+            .map((key) => [key, stored.data[key]])) };
         }
         const values = stored.data[target.namespace];
         if (values !== undefined && (!values || typeof values !== 'object' || Array.isArray(values))) {
@@ -398,7 +426,12 @@ export function registerAttributesMiddleware(app, options = {}) {
       /** Merge edited values into the original project map, never into component defaults. */
       defaultChange(defaults, order, original) {
         const data = project ? JSON.parse(original || '{}') : defaults;
-        if (project) Object.defineProperty(data, target.namespace, { value: defaults, enumerable: true, configurable: true });
+        if (project && target.namespace === undefined) {
+          for (const key of Object.keys(definitions)) if (!Object.hasOwn(defaults, key)) delete data[key];
+          for (const [key, value] of Object.entries(defaults)) {
+            Object.defineProperty(data, key, { value, enumerable: true, configurable: true, writable: true });
+          }
+        } else if (project) Object.defineProperty(data, target.namespace, { value: defaults, enumerable: true, configurable: true });
         return { path: defaultsPath, original,
           content: formatOrderedJsonFile(data, project ? Object.keys(data) : order) };
       },
@@ -420,7 +453,7 @@ export function registerAttributesMiddleware(app, options = {}) {
         if (error) { sendJson(res, 400, { error }); return; }
         const { data: defaults, original } = storage.readDefaults();
         const next = { ...defaults, ...values };
-        applyFileChanges([storage.defaultChange(next, Object.keys(next), original)]);
+        applyStorageChanges(storage, [storage.defaultChange(next, Object.keys(next), original)]);
         sendJson(res, 200, { ok: true, defaults: next });
       } catch (error) {
         sendJson(res, error.statusCode || 500, { error: error.message });
@@ -515,6 +548,11 @@ export function registerAttributesMiddleware(app, options = {}) {
       const { data: attrs, order: storedOrder, original: originalAttrs } = readOrderedJsonFile(attrsPath);
       const { data: defaults, original: originalDefaults } = storage.readDefaults();
       const project = readProjectAttributes(rootDir);
+      if (storage.project && storage.target.namespace === undefined && rootAttrs === undefined &&
+          key !== previousKey && Object.hasOwn(project, key)) {
+        sendJson(res, 409, { error: `Project value "${key}" already exists outside these definitions.` });
+        return;
+      }
       const uses = storage.project ? [] : requireSharedConfirmation(dir, confirmShared);
       if (previousKey && previousKey !== key) rejectBoundAttribute(dir, previousKey, uses);
 
@@ -554,7 +592,7 @@ export function registerAttributesMiddleware(app, options = {}) {
           }
         }
         fs.mkdirSync(dir, { recursive: true });
-        applyFileChanges([
+        applyStorageChanges(storage, [
           ...storyChanges,
           { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, order) },
         ]);
@@ -612,7 +650,7 @@ export function registerAttributesMiddleware(app, options = {}) {
       Object.defineProperty(defaults, key, { value: defaultValue, enumerable: true, configurable: true, writable: true });
       order = getStoredOrder(attrs, [...order, key], { pinAttrsFirst: true });
       fs.mkdirSync(dir, { recursive: true });
-      applyFileChanges([
+      applyStorageChanges(storage, [
         { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, order) },
         storage.defaultChange(defaults, order, originalDefaults),
       ]);
@@ -638,7 +676,7 @@ export function registerAttributesMiddleware(app, options = {}) {
       const { data: defaults, original: originalDefaults } = storage.readDefaults();
       const nextOrder = getStoredOrder(attrs, [...order, ...storedOrder], { pinAttrsFirst: true });
       fs.mkdirSync(dir, { recursive: true });
-      applyFileChanges([
+      applyStorageChanges(storage, [
         { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, nextOrder) },
         storage.defaultChange(defaults, nextOrder, originalDefaults),
       ]);
@@ -710,7 +748,7 @@ export function registerAttributesMiddleware(app, options = {}) {
         { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, nextOrder) },
         ...(hasDefault ? [storage.defaultChange(defaults, nextOrder, originalDefaults)] : []),
       ];
-      applyFileChanges(changes);
+      applyStorageChanges(storage, changes);
       const restoreToken = randomUUID();
       deletedAttributes.set(restoreToken, { dir, project: storage.project, key, definition, hasDefault, defaultValue, order, storyChanges });
 
@@ -767,7 +805,7 @@ export function registerAttributesMiddleware(app, options = {}) {
         : previousNeighbor ? nextOrder.indexOf(previousNeighbor) + 1 : nextOrder.length;
       nextOrder.splice(insertAt, 0, key);
       const restoredOrder = getStoredOrder(attrs, nextOrder, { pinAttrsFirst: true });
-      applyFileChanges([
+      applyStorageChanges(storage, [
         ...storyChanges.map((change) => ({ path: change.path, original: change.content, content: change.original })),
         { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, restoredOrder) },
         ...(hasDefault ? [storage.defaultChange(defaults, restoredOrder, originalDefaults)] : []),
