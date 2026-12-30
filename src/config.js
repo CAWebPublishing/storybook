@@ -21,10 +21,6 @@ export function getConfigOptions(config, rootDir) {
   object(config, 'Storybook configuration');
   const options = object(config.caweb ?? {}, 'caweb');
   if (options.rootDir !== undefined) throw new Error('caweb.rootDir is determined by the location of storybook.config.js.');
-  if (config.iconSelection !== undefined) {
-    console.warn('Top-level iconSelection is deprecated; move it to caweb.iconSelection in storybook.config.js.');
-  }
-  const iconSelection = options.iconSelection !== undefined ? options.iconSelection : config.iconSelection;
   for (const name of ['docs', 'divi']) {
     if (options[name] !== undefined && typeof options[name] !== 'boolean') {
       throw new Error(`caweb.${name} must be a boolean.`);
@@ -33,7 +29,7 @@ export function getConfigOptions(config, rootDir) {
   if (options.compiler !== undefined) {
     throw new Error('caweb.compiler is no longer supported; configure the Vite React plugin in viteFinal instead.');
   }
-  const result = { ...options, iconSelection, rootDir };
+  const result = { ...options, rootDir };
   resolveProjectOptions(result);
   if (options.builders !== undefined) {
     for (const [name, enabled] of Object.entries(object(options.builders, 'caweb.builders'))) {

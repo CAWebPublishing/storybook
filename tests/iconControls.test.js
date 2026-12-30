@@ -222,9 +222,7 @@ test('consumer configuration embeds a local catalog in development and productio
     assert.throws(() => getConfigOptions({ caweb: { iconSelection } }, rootDir), /iconSelection/);
   }
   assert.equal(getConfigOptions({}, rootDir).iconSelection, undefined);
-  const warn = t.mock.method(console, 'warn', () => {});
-  assert.equal(getConfigOptions({ iconSelection: './legacy.json' }, rootDir).iconSelection, './legacy.json');
-  assert.match(warn.mock.calls[0].arguments[0], /caweb\.iconSelection/);
+  assert.equal(getConfigOptions({ iconSelection: './legacy.json' }, rootDir).iconSelection, undefined);
   assert.equal(getConfigOptions({ iconSelection: './legacy.json', ...config }, rootDir).iconSelection, config.caweb.iconSelection);
   assert.throws(() => getConfigOptions({ iconSelection: './legacy.json', caweb: { iconSelection: null } }, rootDir), /iconSelection/);
   assert.throws(() => managerHead('', { rootDir, iconSelection: './missing.json' }), /Unable to load iconSelection file/);
