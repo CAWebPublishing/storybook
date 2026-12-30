@@ -5,6 +5,27 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Export a shared friendly editor for component and project stories, with metadata-driven nested fields, story-scoped save acknowledgements, and native Controls persistence.
+- Add shared array/object field editors with nested metadata, new-item defaults, recursive field reuse, and nested project-value validation.
+- Support explicit component/project attribute targets, with namespaced project metadata/value CRUD and Controls saves, isolated editor state and deletion history, and component-only Element/SCSS Builder guards.
+- Share Single / Match all (AND) / Match any (OR) editing and evaluation across builder classname rules and Element Builder visibility, with independent condition attributes and preserved classname template bindings.
+- Extend shared AND/OR conditions to extra HTML attribute visibility and root, inherited, and local conditional styles throughout the builders; preserve output values, project/item references, and existing single rules.
+- Support empty-array, non-empty-array, and typed membership conditions across builder classnames, styles, conditional HTML attributes, and Control visibility.
+- Expose nested project attribute paths in builder bindings, rules, previews, and generated output.
+- Add a confirmed Delete story action to development Controls for local stories.
+- Add `form`, `input`, `h5`, and `h6` to the alphabetized Element Builder tag list.
+- Support read-only project attributes in Attribute Builder Control visibility and class/style rules, and in Element Builder content, tag, default class, repeat, and nested component bindings.
+- Allow project attributes to control conditional extra HTML attributes in Element Builder.
+- Allow project attributes to control Element Builder visibility.
+- Allow SCSS Builder previews to compile against an explicitly marked, configured stylesheet entry.
+- Add empty-array, non-empty-array, and scalar membership operators to Element Builder visibility rules.
+- Add array repeat bindings and item fields to Element Builder, with live JSX rendering and default-value HTML snapshots.
+- Support conditional extra HTML attributes, including per-item external-link attributes.
+- Add nested component references to Element Builder, with instance Controls, parent bindings, shared-attribute confirmation, and JSX/HTML/live previews.
+- Compile and copy supported default-imported nested JSX components in Divi exports, with cycle and component-root checks.
+- Resolve `{{project.key}}` bindings from the consumer's root `attributes.json` in builder previews and generated output.
+- Forward refs and inline styles to the wrapper rendered by `HtmlInclude`.
+- Add an opt-in Divi addon with metadata editing, validation, and the `caweb-divi` exporter command.
 - Add an optional root `attrs.d4` string field for Divi 4 shortcode metadata.
 - Add root `attrs.active` and an Attribute Builder toolbar toggle to group inactive component stories under Deprecated.
 - Support conditional `attrs.style` rules with `attr`, `when` / `notWhen`, and literal or bound `value` across builder previews and generated JSX; validate rules and preserve controlling references when attributes are renamed.
@@ -17,6 +38,23 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Resolve `attrs.style` placeholders from Controls in Element Builder previews and generated JSX, preserving saved JSON templates.
 
 ### Fixed
+- Keep friendly editor preview imports compatible with Storybook's globals transform and exclude decorator-only arguments from save synchronization checks.
+- Publish full story-scoped draft metadata so custom preview editors can follow Attribute Builder control-type changes and restore saved definitions on cancellation.
+- Refresh native Controls save actions after array and object argument edits.
+- Generate valid Storybook arg names for nested Controls and preserve legacy nested values.
+- Resolve nested component references in SCSS Builder's saved HTML and JSX previews.
+- Align SCSS Builder directory actions with the directory input.
+- Show an empty canvas when an Element Builder draft removes every element.
+- Preserve draft replacement when selected Sass entries change and normalize stylesheet paths through symlinked project directories.
+- Keep long and deeply nested Element Builder tree rows within the tree pane.
+- Load nested component previews through Vite's filesystem module URL.
+- Prevent classnames editor remove buttons from stretching to the height of their labels.
+- Show Element Builder drafts in stories that use explicit render functions while preserving story decorators.
+- Resolve nested component story titles to their complete component directories in builders.
+- Preserve Vite's dynamic-import annotation in the compiled nested-component preview.
+- Compile generated inline-style filters to Divi PHP and omit empty style attributes.
+- Avoid automatically loading an unrelated example directory in SCSS Builder for non-component stories.
+- Mark copied Node.js modules as ES modules so the build minifier accepts top-level await.
 - Resolve PascalCase story names to kebab-case component directories in builders.
 - Match the native Storybook Controls footer using its Bar, default buttons, responsive labels, and create-story Modal instead of an inline name field.
 - Omit empty resolved inline style values and empty `style` attributes from Element Builder previews and generated output, while preserving numeric zero.
@@ -42,6 +80,10 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Preserve external import whitespace required by Storybook's Vite globals plugin.
 
 ### Changed
+- Center the content-width Add Class button in all shared addon classname editors.
+- Always enable Element Builder and SCSS Builder live previews, without a toggle.
+- Save Element Builder output without prompting before replacing existing HTML or JSX.
+- Organize Divi exporter helpers and templates under their respective addon directories.
 - Prefer `caweb.iconSelection` for the Icon Picker; warn when using the legacy top-level option.
 - Suggest the target component's generated Divi 4 shortcode in the root attrs editor.
 - Sort deprecated component stories after active entries in the Storybook sidebar.

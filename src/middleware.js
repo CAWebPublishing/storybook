@@ -2,6 +2,7 @@ import { resolveProjectOptions } from './options.js';
 import { registerAttributesMiddleware } from './utils/attributesApi.js';
 import { registerElementsMiddleware } from './utils/elementsApi.js';
 import { registerScssMiddleware } from './utils/scssApi.js';
+import { registerStoryDeleteMiddleware } from './utils/storyDeleteApi.js';
 
 /**
  * Create a Storybook middleware preset that registers enabled CAWeb APIs.
@@ -12,7 +13,8 @@ export function createMiddleware(options = {}) {
   const paths = resolveProjectOptions(options);
   const builders = { attributes: true, elements: true, scss: true, ...options.builders };
   return (router) => {
-    if (builders.attributes) registerAttributesMiddleware(router, paths);
+    registerStoryDeleteMiddleware(router, paths);
+    if (builders.attributes) registerAttributesMiddleware(router, { ...paths, divi: options.divi === true });
     if (builders.elements) registerElementsMiddleware(router, paths);
     if (builders.scss) registerScssMiddleware(router, paths);
   };

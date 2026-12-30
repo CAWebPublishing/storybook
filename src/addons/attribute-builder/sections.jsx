@@ -3,7 +3,9 @@ import React from 'react';
 import builderConfig from './builder.json';
 import { isBooleanDefaultField, parseAttrsFields, ROOT_ATTRS_KEY } from './formModel.js';
 import { validateClassnames } from '../../utils/classnameRules.js';
+import { validateStyle } from '../../utils/interpolation.js';
 import { ClassnamesEditor } from '../shared/ClassnamesEditor.jsx';
+import { conditionGroup, conditionRules } from '../../utils/conditions.js';
 import { fieldStyle, inputStyle, fieldsetStyle, legendStyle } from './styles.js';
 
 /** Read field metadata from the builder configuration. */
@@ -131,11 +133,12 @@ function FieldHeading({ name, suffix = '', required = false }) {
 }
 
 /** Render the attribute target selector, including custom-arg editing. */
-function TargetArgField({ form, update, attrKeys }) {
+function TargetArgField({ form, update, attrKeys, projectKeys = [] }) {
   const [isCustom, setIsCustom] = React.useState(false);
   React.useEffect(() => setIsCustom(false), [form.key]);
-  const showCustom = isCustom || (form.ifArg !== '' && !attrKeys.includes(form.ifArg));
-  const selected = showCustom ? 'custom' : form.ifArg ? `key:${form.ifArg}` : 'none';
+  const keys = form.ifSource === 'project' ? projectKeys : attrKeys;
+  const showCustom = isCustom || (form.ifArg !== '' && !keys.includes(form.ifArg));
+  const selected = showCustom ? 'custom' : form.ifArg ? `${form.ifSource === 'project' ? 'project' : 'key'}:${form.ifArg}` : 'none';
 
   return (
     <div style={{ display: 'grid', gap: 4 }}>
@@ -148,10 +151,13 @@ function TargetArgField({ form, update, attrKeys }) {
             const value = e.target.value;
             if (value === 'custom') {
               setIsCustom(true);
+              update('ifSource', '');
               update('ifArg', showCustom ? form.ifArg : '');
             } else {
               setIsCustom(false);
-              update('ifArg', value === 'none' ? '' : value.slice(4));
+              const projectSource = value.startsWith('project:');
+              update('ifSource', projectSource ? 'project' : '');
+              update('ifArg', value === 'none' ? '' : value.slice(projectSource ? 8 : 4));
             }
           }}
         >
@@ -159,6 +165,9 @@ function TargetArgField({ form, update, attrKeys }) {
           {attrKeys.map((key) => (
             <option key={key} value={`key:${key}`}>{key}</option>
           ))}
+          {projectKeys.length > 0 && <optgroup label="Project attributes">
+            {projectKeys.map((key) => <option key={key} value={`project:${key}`}>{key}</option>)}
+          </optgroup>}
           <option value="custom">Custom target arg</option>
         </select>
       </label>
@@ -178,7 +187,7 @@ function TargetArgField({ form, update, attrKeys }) {
 }
 
 /** Render the class-name editor and its validation state. */
-function AttributeClassnamesField({ form, update, attrKeys = [] }) {
+function AttributeClassnamesField({ form, update, attrKeys = [], projectKeys = [] }) {
   const isRoot = form.key === ROOT_ATTRS_KEY;
   let classnames;
   try {
@@ -200,13 +209,22 @@ function AttributeClassnamesField({ form, update, attrKeys = [] }) {
         entries={entries}
         onChange={(next) => update('attrsClassnamesText', JSON.stringify(next, null, 2))}
         attributeKeys={attrKeys}
+        projectKeys={projectKeys}
         defaultAttribute={isRoot ? '' : form.key}
         allowAttributeSelection={isRoot}
         staticPlaceholder="class-name"
         validateEntry={(entry) => {
           const error = validateClassnames([entry], { root: isRoot });
           if (error) return error;
-          return isRoot && typeof entry === 'object' && !attrKeys.includes(entry.attr)
+          if (entry && typeof entry === 'object' && conditionGroup(entry)) {
+            for (const condition of conditionRules(entry)) {
+              if (!(condition.source === 'project' ? projectKeys : attrKeys).includes(condition.attr)) {
+                return `Unknown controlling attribute: "${condition.attr}".`;
+              }
+            }
+          }
+          return typeof entry === 'object' && entry && (entry.source === 'project'
+            ? !projectKeys.includes(entry.attr) : isRoot && entry.attr !== undefined && !attrKeys.includes(entry.attr))
             ? `Unknown controlling attribute: "${entry.attr}".` : null;
         }}
       />
@@ -215,7 +233,7 @@ function AttributeClassnamesField({ form, update, attrKeys = [] }) {
 }
 
 /** Render the control appropriate for one configured form field. */
-function renderField(name, form, update, attrKeys = [], d4Placeholder) {
+function renderField(name, form, update, attrKeys = [], d4Placeholder, projectKeys = []) {
   const meta = fieldMeta(name);
 
   if (Array.isArray(meta.options) && meta.options.length > 0) {
@@ -390,10 +408,11 @@ function renderField(name, form, update, attrKeys = [], d4Placeholder) {
   }
 
   if (name === 'ifArg') {
-    return <TargetArgField key={name} form={form} update={update} attrKeys={attrKeys} />;
+    return <TargetArgField key={name} form={form} update={update} attrKeys={attrKeys} projectKeys={projectKeys} />;
   }
 
   if (name === 'ifValueText') {
+    if (form.ifOperator === 'isEmpty' || form.ifOperator === 'isNotEmpty') return null;
     return (
       <label key={name} style={fieldStyle}>
         <FieldHeading name={name} />
@@ -427,7 +446,7 @@ function renderField(name, form, update, attrKeys = [], d4Placeholder) {
   }
 
   if (name === 'attrsClassnamesText') {
-    return <AttributeClassnamesField key={`${name}:${form.key}`} form={form} update={update} attrKeys={attrKeys} />;
+    return <AttributeClassnamesField key={`${name}:${form.key}`} form={form} update={update} attrKeys={attrKeys} projectKeys={projectKeys} />;
   }
 
   if (name === 'attrsStyleText') {
@@ -435,6 +454,10 @@ function renderField(name, form, update, attrKeys = [], d4Placeholder) {
     let error;
     try {
       style = parseAttrsFields('', '', form[name])?.style;
+      if (style) error = validateStyle(style,
+        [...attrKeys, ...(form.key && form.key !== ROOT_ATTRS_KEY ? [form.key] : [])], Object.fromEntries(
+        projectKeys.map((key) => [key.slice('project.'.length), null])
+      ));
     } catch (err) {
       error = err.message;
     }
@@ -451,7 +474,7 @@ function renderField(name, form, update, attrKeys = [], d4Placeholder) {
           }}
           placeholder={meta.placeholder}
         />
-        <small>Style values can be literals, {'{{attributeName}}'} bindings, or rules with attr, when / notWhen, and value.</small>
+        <small>Style values can be literals, {'{{attributeName}}'} bindings, or conditional rules with value and a single condition, all (AND), or any (OR) group.</small>
         {error && <small role="status" style={{ color: '#b42318' }}>{error}</small>}
       </label>
     );
@@ -471,16 +494,16 @@ function renderField(name, form, update, attrKeys = [], d4Placeholder) {
 }
 
 /** Render an enabled section and its fields as a fieldset. */
-function SectionFieldset({ sectionName, form, update, attrKeys, d4Placeholder }) {
+function SectionFieldset({ sectionName, form, update, attrKeys, projectKeys, d4Placeholder, diviEnabled = false }) {
   const sec = sectionMeta(sectionName);
   if (!sec.enabled) return null;
 
   const fields = getOrderedSectionFields(sectionName)
-    .filter((name) => name !== 'attrsD4' || form.key === ROOT_ATTRS_KEY);
+    .filter((name) => name !== 'attrsD4' || diviEnabled && form.key === ROOT_ATTRS_KEY);
   return (
     <fieldset style={fieldsetStyle}>
       <legend style={legendStyle}>{sec.legend}</legend>
-      {fields.map((name) => renderField(name, form, update, attrKeys, d4Placeholder))}
+      {fields.map((name) => renderField(name, form, update, attrKeys, d4Placeholder, projectKeys))}
     </fieldset>
   );
 }
@@ -491,7 +514,7 @@ export function CoreControlSection({ form, update }) {
 }
 
 /** Render options and conditional-visibility fields. */
-export function OptionsAndConditionSection({ form, update, attrKeys }) {
+export function OptionsAndConditionSection({ form, update, attrKeys, projectKeys }) {
   const optSec = sectionMeta('options');
   const condSec = sectionMeta('condition');
   if (!optSec.enabled && !condSec.enabled) return null;
@@ -503,12 +526,14 @@ export function OptionsAndConditionSection({ form, update, attrKeys }) {
         form={form}
         update={update}
         attrKeys={attrKeys}
+        projectKeys={projectKeys}
       />
       <SectionFieldset
         sectionName="condition"
         form={form}
         update={update}
         attrKeys={attrKeys}
+        projectKeys={projectKeys}
       />
     </div>
   );
@@ -525,11 +550,11 @@ export function DiviMappingSection({ form, update }) {
 }
 
 /** Render root and element HTML attribute fields. */
-export function HtmlAttrsSection({ form, update, attrKeys, componentDir = '' }) {
+export function HtmlAttrsSection({ form, update, attrKeys, projectKeys, componentDir = '', diviEnabled = false }) {
   const directory = componentDir.trim().replace(/[/\\]+$/, '').split(/[/\\]/).at(-1);
   const name = directory && directory !== '.' && directory !== '..'
     ? directory.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[-\s]+/g, '_').toLowerCase()
     : '';
-  return <SectionFieldset sectionName="attrs" form={form} update={update} attrKeys={attrKeys}
-    d4Placeholder={name ? `et_pb_ca_${name}` : ''} />;
+  return <SectionFieldset sectionName="attrs" form={form} update={update} attrKeys={attrKeys} projectKeys={projectKeys}
+    diviEnabled={diviEnabled} d4Placeholder={name ? `et_pb_ca_${name}` : ''} />;
 }

@@ -78,19 +78,19 @@ export function slugSegment(value = '') {
 }
 
 /** Infer a component directory from its Storybook title and configured roots. */
-export function guessDirFromTitle(title = '') {
+export function guessDirFromTitle(title = '', fallback) {
   const options = globalThis.__CAWEB_STORYBOOK_OPTIONS__;
   const roots = options?.roots ?? ['src/components', 'src/semantics'];
   const segments = title.split('/');
   if (segments.length > 1 && segments.at(-2) === 'Deprecated') segments.splice(-2, 1);
   const parts = segments.map(slugSegment).filter(Boolean);
   if (parts[0] === 'components' && parts[1]) {
-    return `${roots[0]}/${parts[1]}`;
+    return `${roots[0]}/${parts.slice(1).join('/')}`;
   }
   if (parts[0] === 'semantics' && parts.length >= 2) {
     return `${roots[1] ?? roots[0]}/${parts.slice(1).join('/')}`;
   }
-  return options?.defaultDirs?.attributes ?? builderConfig.panel?.defaultDir ?? `${roots[0]}/example`;
+  return fallback ?? options?.defaultDirs?.attributes ?? builderConfig.panel?.defaultDir ?? `${roots[0]}/example`;
 }
 
 /** Parse JSON-like input while leaving ordinary text unchanged. */
@@ -190,6 +190,7 @@ export function createEmptyForm(
     attrsActive: true,
     attrsD4: '',
     ifArg: '',
+    ifSource: '',
     ifOperator: f.ifOperator?.default ?? 'eq',
     ifValueText: '',
     validationType: f.validationType?.default ?? '',
@@ -248,7 +249,7 @@ export function attributeToForm(attrKey, def, defaultValue) {
   const f = builderConfig.fields || {};
   const op =
     def.if && typeof def.if === 'object'
-      ? Object.keys(def.if).find((k) => k !== 'arg') || f.ifOperator?.default || 'eq'
+      ? Object.keys(def.if).find((k) => k !== 'arg' && k !== 'source') || f.ifOperator?.default || 'eq'
       : f.ifOperator?.default || 'eq';
   const v = def.validation || {};
   const d = def.divi && typeof def.divi === 'object' ? def.divi : {};
@@ -261,8 +262,8 @@ export function attributeToForm(attrKey, def, defaultValue) {
   } else if (Array.isArray(d.d4)) {
     diviD4Name = d.d4.join(', ');
   } else if (d.d4 && typeof d.d4 === 'object') {
-    diviD4Name = d.d4.name || '';
-    diviD4Expand = d.d4.expand || '';
+    diviD4Name = typeof d.d4.name === 'string' ? d.d4.name : '';
+    diviD4Expand = typeof d.d4.expand === 'string' ? d.d4.expand : '';
   }
 
   const extraDiviFields = {};
@@ -317,6 +318,7 @@ export function attributeToForm(attrKey, def, defaultValue) {
     attrsId: typeof a.id === 'string' ? a.id : '',
     attrsStyleText: a.style ? JSON.stringify(a.style, null, 2) : '',
     ifArg: def.if?.arg || '',
+    ifSource: def.if?.source || '',
     ifOperator: op,
     ifValueText: def.if ? formatSmartValue(def.if[op]) : '',
     validationType: v.type || '',
@@ -442,11 +444,14 @@ export function formToPayload(form) {
 
   if (form.ifArg.trim() !== '') {
     const condValue =
-      form.ifOperator === 'truthy' || form.ifOperator === 'exists'
+      form.ifOperator === 'isEmpty' || form.ifOperator === 'isNotEmpty'
+        ? true
+        : form.ifOperator === 'truthy' || form.ifOperator === 'exists'
         ? form.ifValueText.trim() !== 'false'
         : parseSmartValue(form.ifValueText);
     definition.if = {
       arg: form.ifArg.trim(),
+      ...(form.ifSource === 'project' ? { source: 'project' } : {}),
       [form.ifOperator]: condValue,
     };
   }

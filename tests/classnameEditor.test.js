@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as React from 'react';
 import { build } from 'esbuild';
-import { evaluateClassnames, validateClassnames } from '@caweb/storybook/utils/classnameRules.js';
+import { evaluateClassnames, validateClassnames } from '../src/utils/classnameRules.js';
 
 /** Bundle the editor components and form model for lightweight tree-based tests. */
 async function loadEditor() {
   const result = await build({
     stdin: {
-      contents: `export { HtmlAttrsSection } from '../src/addons/attribute-builder/sections.jsx';
+      contents: `export { HtmlAttrsSection, OptionsAndConditionSection } from '../src/addons/attribute-builder/sections.jsx';
 export { ClassnamesEditor } from '../src/addons/shared/ClassnamesEditor.jsx';
 export { attributeToForm, rootAttrsToForm, formToPayload, formToRootAttrs } from '../src/addons/attribute-builder/formModel.js';`,
       resolveDir: import.meta.dirname,
@@ -29,7 +29,7 @@ export { attributeToForm, rootAttrsToForm, formToPayload, formToRootAttrs } from
 }
 
 /** Render the editor component tree and expose controls for direct event testing. */
-function mountEditor(model, initial, attrKeys = [], componentDir = '') {
+function mountEditor(model, initial, attrKeys = [], componentDir = '', diviEnabled = false, projectKeys = [], section = 'HtmlAttrsSection') {
   const form = initial;
   let tree;
   let components;
@@ -45,8 +45,8 @@ function mountEditor(model, initial, attrKeys = [], componentDir = '') {
   };
   const render = () => {
     components = [];
-    tree = expand(model.HtmlAttrsSection({
-      form, attrKeys, componentDir, update: (field, value) => { form[field] = value; },
+    tree = expand(model[section]({
+      form, attrKeys, projectKeys, componentDir, diviEnabled, update: (field, value) => { form[field] = value; },
     }));
   };
   const find = (predicate) => {
@@ -73,6 +73,36 @@ function mountEditor(model, initial, attrKeys = [], componentDir = '') {
   return { form, render, find, control, change, button, components: () => components };
 }
 
+test('Attribute Builder selects project attributes for Control visibility', async () => {
+  const model = await loadEditor();
+  const form = model.attributeToForm('title', { label: 'Title', description: 'Title', type: 'string' }, '');
+  const editor = mountEditor(model, form, ['project.enabled'], '', false, ['project.enabled'], 'OptionsAndConditionSection');
+  const select = () => editor.find((node) => node.type === 'select' &&
+    JSON.stringify(node.props.children).includes('project:project.enabled'))[0];
+  select().props.onChange({ target: { value: 'project:project.enabled' } });
+  editor.render();
+  form.ifOperator = 'eq';
+  form.ifValueText = 'true';
+  assert.deepEqual(model.formToPayload(form).definition.if, {
+    arg: 'project.enabled', source: 'project', eq: true,
+  });
+  select().props.onChange({ target: { value: 'key:project.enabled' } });
+  assert.deepEqual(model.formToPayload(form).definition.if, { arg: 'project.enabled', eq: true });
+});
+
+test('Attribute Builder offers project attributes for root and individual classname rules', async () => {
+  const model = await loadEditor();
+  for (const root of [true, false]) {
+    const rule = { ...(root ? { attr: 'theme' } : {}), when: 'dark', class: 'dark' };
+    const form = root ? model.rootAttrsToForm({ classnames: [rule] }, 'Content') :
+      model.attributeToForm('theme', { label: 'Theme', description: 'Theme', attrs: { classnames: [rule] } }, '');
+    const editor = mountEditor(model, form, ['theme'], '', false, ['project.theme']);
+    editor.change('Attribute', 'project:project.theme');
+    const attrs = root ? model.formToRootAttrs(form) : model.formToPayload(form).definition.attrs;
+    assert.deepEqual(attrs.classnames[0], { attr: 'project.theme', source: 'project', when: 'dark', class: 'dark' });
+  }
+});
+
 test('Attribute Builder classname fields keep their reconciliation identity while typing', async () => {
   const model = await loadEditor();
   for (const root of [false, true]) {
@@ -96,6 +126,30 @@ test('Attribute Builder classname fields keep their reconciliation identity whil
   }
 });
 
+test('classname remove buttons keep their natural height and remove the selected entry', async () => {
+  const model = await loadEditor();
+  const form = model.rootAttrsToForm({ classnames: ['first', 'second'] }, 'Content');
+  const editor = mountEditor(model, form);
+  const remove = editor.find((node) => node.type === 'button' && node.props['aria-label'] === 'Remove class 2')[0];
+  assert.equal(remove.props.style.alignSelf, 'flex-end');
+  remove.props.onClick();
+  assert.deepEqual(model.formToRootAttrs(form).classnames, ['first']);
+});
+
+test('shared classname editors center the content-width Add Class button and retain its action', async () => {
+  const model = await loadEditor();
+  for (const root of [false, true]) {
+    const form = root ? model.rootAttrsToForm({ classnames: ['first'] }, 'Content') :
+      model.attributeToForm('title', { label: 'Title', description: 'Title', attrs: { classnames: ['first'] } }, '');
+    const editor = mountEditor(model, form);
+    const add = editor.button('+ Add Class');
+    assert.equal(add.props.style.justifySelf, 'center');
+    assert.equal(add.props.style.width, 'auto');
+    add.props.onClick();
+    assert.deepEqual((root ? model.formToRootAttrs(form) : model.formToPayload(form).definition.attrs).classnames, ['first', '']);
+  }
+});
+
 test('root attrs preserve active defaults and explicit values', async () => {
   const model = await loadEditor();
   const form = model.rootAttrsToForm({ id: 'card' }, 'Content');
@@ -111,7 +165,7 @@ test('root attrs preserve active defaults and explicit values', async () => {
 test('root attrs expose and save the Divi 4 shortcode without changing individual attrs', async () => {
   const model = await loadEditor();
   const form = model.rootAttrsToForm({ id: 'card', d4: 'et_pb_ca_card', active: false }, 'Content');
-  const editor = mountEditor(model, form);
+  const editor = mountEditor(model, form, [], '', true);
   const field = () => editor.find((node) => node.type === 'input' && node.props.placeholder === 'et_pb_ca_example')[0];
   assert.equal(field().props.value, 'et_pb_ca_card');
   field().props.onChange({ target: { value: 'et_pb_ca_new_card' } });
@@ -124,6 +178,17 @@ test('root attrs expose and save the Divi 4 shortcode without changing individua
   assert.equal(attribute.find((node) => node.type === 'input' && node.props.placeholder === 'et_pb_ca_example').length, 0);
 });
 
+test('root Divi shortcode is hidden when the addon is disabled', async () => {
+  const model = await loadEditor();
+  const form = model.rootAttrsToForm({ d4: 'et_pb_ca_card' }, 'Content');
+  const editor = mountEditor(model, form);
+  assert.equal(editor.find((node) => node.type === 'input' && node.props.value === 'et_pb_ca_card').length, 0);
+  const malformed = model.attributeToForm('title', {
+    label: 'Title', description: 'Title', divi: { d4: { name: false, expand: 42 } },
+  }, '');
+  assert.doesNotThrow(() => model.formToPayload(malformed));
+});
+
 test('root Divi shortcode placeholder follows the target directory without saving a value', async () => {
   const model = await loadEditor();
   for (const [componentDir, placeholder] of [
@@ -133,7 +198,7 @@ test('root Divi shortcode placeholder follows the target directory without savin
     ['', 'et_pb_ca_example'],
   ]) {
     const form = model.rootAttrsToForm({}, 'Content');
-    const editor = mountEditor(model, form, [], componentDir);
+    const editor = mountEditor(model, form, [], componentDir, true);
     const field = editor.find((node) => node.type === 'input' && node.props.placeholder === placeholder)[0];
     assert.ok(field, componentDir);
     assert.equal(field.props.value, '');
@@ -172,6 +237,32 @@ test('Attribute Builder pretty-prints style JSON on blur without rewriting inval
     editor.render();
     assert.equal(input().props.value, '');
     assert.equal(editor.find((node) => node.type === 'small' && node.props.role === 'status').length, 0);
+  }
+});
+
+test('root and individual style JSON fields accept AND/OR groups and flag unknown members', async () => {
+  const model = await loadEditor();
+  for (const root of [false, true]) {
+    const form = root ? model.rootAttrsToForm({}, 'Content') :
+      model.attributeToForm('theme', { label: 'Theme', description: 'Theme' }, '');
+    const editor = mountEditor(model, form, ['items', 'layout', 'theme']);
+    const input = () => editor.find((node) => node.type === 'textarea' && node.props.value === form.attrsStyleText)[0];
+    for (const group of ['all', 'any']) {
+      const style = { opacity: { [group]: [
+        { attr: 'items', isNotEmpty: true }, { attr: 'layout', notWhen: 'custom' },
+      ], value: 0 } };
+      input().props.onChange({ target: { value: JSON.stringify(style) } });
+      editor.render();
+      input().props.onBlur();
+      editor.render();
+      assert.equal(input().props.value, JSON.stringify(style, null, 2));
+      assert.deepEqual((root ? model.formToRootAttrs(form) : model.formToPayload(form).definition.attrs).style, style);
+      assert.equal(editor.find((node) => node.type === 'small' && node.props.role === 'status').length, 0);
+      style.opacity[group][0].attr = 'missing';
+      input().props.onChange({ target: { value: JSON.stringify(style) } });
+      editor.render();
+      assert.ok(editor.find((node) => node.type === 'small' && node.props.role === 'status').length);
+    }
   }
 });
 
@@ -239,6 +330,77 @@ test('root class rules retain template and combined conditions, and require a kn
   const rules = model.formToRootAttrs(editor.form).classnames;
   assert.deepEqual(rules[1], { attr: 'showTitle', when: true, template: 'variant-{{value}}' });
   assert.equal(validateClassnames(rules, { root: true }), null);
+});
+
+test('root and individual classname editors preserve template bindings while editing AND/OR groups', async () => {
+  const model = await loadEditor();
+  for (const root of [false, true]) {
+    const rule = { ...(root ? { attr: 'layout' } : {}), notWhen: 'custom', template: 'card-{{value}}' };
+    const form = root ? model.rootAttrsToForm({ classnames: [rule] }, 'Content') :
+      model.attributeToForm('layout', { label: 'Layout', description: 'Layout', attrs: { classnames: [rule] } }, '');
+    const editor = mountEditor(model, form, ['layout', 'items']);
+    const rules = () => (root ? model.formToRootAttrs(form) : model.formToPayload(form).definition.attrs).classnames;
+    editor.change('Match', 'all');
+    assert.deepEqual(rules()[0].all, [{ attr: 'layout', notWhen: 'custom' }]);
+    editor.button('+ Add condition').props.onClick();
+    editor.render();
+    editor.change('Condition 2 attribute', 'component:items');
+    editor.change('Condition 2 operator', 'isNotEmpty');
+    const grouped = { ...(root ? { attr: 'layout' } : {}), template: 'card-{{value}}',
+      all: [{ attr: 'layout', notWhen: 'custom' }, { attr: 'items', isNotEmpty: true }] };
+    assert.deepEqual(rules(), [grouped]);
+    assert.equal(validateClassnames(rules(), { root }), null);
+    editor.change('Match', 'any');
+    assert.deepEqual(rules(), [{ ...(root ? { attr: 'layout' } : {}), template: grouped.template, any: grouped.all }]);
+    editor.find((node) => node.type === 'button' && node.props['aria-label'] === 'Remove condition 2')[0].props.onClick();
+    editor.render();
+    editor.change('Match', 'single');
+    assert.deepEqual(rules(), [{ attr: 'layout', notWhen: 'custom', template: 'card-{{value}}' }]);
+  }
+});
+
+test('root and attribute classname editors save array operators and hide unused values', async () => {
+  const model = await loadEditor();
+  for (const root of [false, true]) {
+    const rule = { ...(root ? { attr: 'choices' } : {}), when: false, class: 'selected' };
+    const form = root ? model.rootAttrsToForm({ classnames: [rule] }, 'Content') :
+      model.attributeToForm('choices', { label: 'Choices', description: 'Choices', type: 'array',
+        attrs: { classnames: [rule] } }, []);
+    const editor = mountEditor(model, form, ['choices']);
+    const rules = () => (root ? model.formToRootAttrs(form) : model.formToPayload(form).definition.attrs).classnames;
+    for (const operator of ['isEmpty', 'isNotEmpty']) {
+      editor.change('Operator', operator);
+      assert.deepEqual(rules(), [{ ...(root ? { attr: 'choices' } : {}), [operator]: true, class: 'selected' }]);
+      assert.equal(editor.components().filter((node) => node.type.name === 'RuleValueInput').length, 0);
+      assert.equal(validateClassnames(rules(), { root }), null);
+    }
+    editor.change('Operator', 'includes');
+    editor.change('When array includes value type', 'boolean');
+    editor.change('When array includes value', 'false');
+    assert.deepEqual(rules(), [{ ...(root ? { attr: 'choices' } : {}), includes: false, class: 'selected' }]);
+    assert.deepEqual(evaluateClassnames(rules(), { choices: [false] }, 'choices'), ['selected']);
+    editor.change('Operator', 'notWhen');
+    assert.equal(rules()[0].notWhen, false);
+    assert.equal(Object.hasOwn(rules()[0], 'includes'), false);
+  }
+});
+
+test('Control visibility emptiness operators hide the value and persist true', async () => {
+  const model = await loadEditor();
+  const form = model.attributeToForm('title', { label: 'Title', description: 'Title' }, '');
+  form.ifArg = 'choices';
+  form.ifValueText = 'false';
+  const editor = mountEditor(model, form, ['choices'], '', false, [], 'OptionsAndConditionSection');
+  for (const operator of ['isEmpty', 'isNotEmpty']) {
+    form.ifOperator = operator;
+    editor.render();
+    assert.equal(editor.find((node) => node.type === 'input' && node.props.value === 'false').length, 0);
+    assert.deepEqual(model.formToPayload(form).definition.if, { arg: 'choices', [operator]: true });
+  }
+  form.ifOperator = 'includes';
+  editor.render();
+  assert.equal(editor.find((node) => node.type === 'input' && node.props.value === 'false').length, 1);
+  assert.deepEqual(model.formToPayload(form).definition.if, { arg: 'choices', includes: false });
 });
 
 test('incomplete classes and malformed legacy JSON show errors instead of disappearing', async () => {

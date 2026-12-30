@@ -1,4 +1,9 @@
 // .storybook/utils/buildArgTypes.js
+import { includeConditionalArg } from 'storybook/internal/csf';
+import { arrayConditionMirrorKey, matchesArrayControlCondition } from './includesMirror.js';
+import { getProjectValue } from './projectValues.js';
+
+export const PROJECT_CONDITION_GLOBAL = '__caweb_project_condition';
 /** Return component attributes without the special root `attrs` definition. */
 const getAttributeEntries = (attributes = {}) =>
   Object.entries(attributes).filter(([key]) => key !== 'attrs');
@@ -75,18 +80,22 @@ export function applyPriorityOrder(rawArgTypes, rawArgs = {}) {
 }
 
 /** Convert attribute metadata into Storybook control definitions. */
-export const buildArgTypes = (attributes = {}, defaultAttributes = {}) => {
+export const buildArgTypes = (attributes = {}, defaultAttributes = {}, project = globalThis.__CAWEB_STORYBOOK_OPTIONS__?.projectAttributes || {}) => {
   const rawArgTypes = {};
   const categoryPrefixes = buildCategoryPrefixMap(attributes);
 
   sortByPriority(getAttributeEntries(attributes)).forEach(([key, config]) => {
     let resolvedIf = config.if;
+    const mirrorKey = config.if && arrayConditionMirrorKey(config.if);
 
-    if (config.if && 'includes' in config.if) {
-      const targetArg = config.if.arg;
-      const targetValue = config.if.includes;
-      const mirrorKey = `__${targetArg}_includes_${String(targetValue)}`;
-
+    if (config.if?.source === 'project') {
+      const { arg, source, ...condition } = config.if;
+      const value = getProjectValue(project, arg);
+      const matches = mirrorKey
+        ? matchesArrayControlCondition(config.if, value)
+        : includeConditionalArg({ if: { arg: 'value', ...condition } }, { value }, {});
+      resolvedIf = { global: PROJECT_CONDITION_GLOBAL, eq: Boolean(matches) };
+    } else if (mirrorKey) {
       rawArgTypes[mirrorKey] = {
         priority: config.priority,
         control: false,
@@ -165,25 +174,15 @@ export const buildArgTypes = (attributes = {}, defaultAttributes = {}) => {
   return applyPriorityOrder(rawArgTypes).argTypes;
 };
 
-/** Build initial Storybook args, including hidden mirror args for `includes` rules. */
+/** Build initial Storybook args, including hidden mirror args for array conditions. */
 export const buildArgs = (attributes = {}, defaultAttributes = {}) => {
   const rawArgs = { ...defaultAttributes };
   const filteredAttributes = Object.fromEntries(getAttributeEntries(attributes));
 
   Object.values(filteredAttributes).forEach((config) => {
-    if (config?.if && 'includes' in config.if) {
-      const targetArg = config.if.arg;
-      const targetValue = config.if.includes;
-      const mirrorKey = `__${targetArg}_includes_${String(targetValue)}`;
-      const arr = rawArgs[targetArg];
-
-      rawArgs[mirrorKey] =
-        Array.isArray(arr) &&
-        arr.some((item) =>
-          typeof item === 'string'
-            ? item === targetValue
-            : item && typeof item === 'object' && item.platform === targetValue
-        );
+    const mirrorKey = config?.if && config.if.source !== 'project' && arrayConditionMirrorKey(config.if);
+    if (mirrorKey) {
+      rawArgs[mirrorKey] = matchesArrayControlCondition(config.if, rawArgs[config.if.arg]);
     }
   });
 

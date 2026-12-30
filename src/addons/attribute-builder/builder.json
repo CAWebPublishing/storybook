@@ -116,7 +116,9 @@
         { "value": "neq", "label": "neq" },
         { "value": "truthy", "label": "truthy" },
         { "value": "exists", "label": "exists" },
-        { "value": "includes", "label": "includes" }
+        { "value": "isEmpty", "label": "Array is empty" },
+        { "value": "isNotEmpty", "label": "Array is not empty" },
+        { "value": "includes", "label": "Array includes value" }
       ]
     },
     "ifValueText": {

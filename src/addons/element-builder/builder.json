@@ -31,23 +31,27 @@
     "li": ["value"]
   },
   "tags": [
-    { "value": "div", "label": "div" },
-    { "value": "section", "label": "section" },
+    { "value": "a", "label": "a" },
     { "value": "article", "label": "article" },
-    { "value": "header", "label": "header" },
+    { "value": "button", "label": "button" },
+    { "value": "div", "label": "div" },
     { "value": "footer", "label": "footer" },
-    { "value": "nav", "label": "nav" },
+    { "value": "form", "label": "form" },
     { "value": "h1", "label": "h1" },
     { "value": "h2", "label": "h2" },
     { "value": "h3", "label": "h3" },
     { "value": "h4", "label": "h4" },
-    { "value": "p", "label": "p" },
-    { "value": "span", "label": "span" },
-    { "value": "a", "label": "a" },
-    { "value": "button", "label": "button" },
-    { "value": "ul", "label": "ul" },
-    { "value": "ol", "label": "ol" },
+    { "value": "h5", "label": "h5" },
+    { "value": "h6", "label": "h6" },
+    { "value": "header", "label": "header" },
+    { "value": "img", "label": "img" },
+    { "value": "input", "label": "input" },
     { "value": "li", "label": "li" },
-    { "value": "img", "label": "img" }
+    { "value": "nav", "label": "nav" },
+    { "value": "ol", "label": "ol" },
+    { "value": "p", "label": "p" },
+    { "value": "section", "label": "section" },
+    { "value": "span", "label": "span" },
+    { "value": "ul", "label": "ul" }
   ]
 }

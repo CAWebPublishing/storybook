@@ -4,11 +4,15 @@ import path from 'node:path';
 import { validateClassnames } from '../utils/classnameRules.js';
 import { validateStyle } from '../utils/interpolation.js';
 import { validateAttributeRequirements } from '../utils/attributeRequirements.js';
+import { validateAttributeFields } from '../utils/attributeFields.js';
 import { resolveProjectOptions } from '../options.js';
+import { readProjectAttributes } from '../utils/projectAttributes.js';
+import { findProjectValue } from '../utils/projectValues.js';
+import { conditionGroup, conditionRules, validateConditionReference, validateConditions } from '../utils/conditions.js';
 
 const VALID_TYPES = ['string', 'number', 'boolean', 'array', 'object'];
 const VALID_VALIDATION_TYPES = ['url', 'email', 'any'];
-const VALID_IF_OPS = ['eq', 'neq', 'truthy', 'exists', 'includes'];
+const VALID_IF_OPS = ['eq', 'neq', 'truthy', 'exists', 'isEmpty', 'isNotEmpty', 'includes'];
 const ALLOWED_ATTRS_KEYS = new Set(['classnames', 'id', 'style']);
 const ALLOWED_VALIDATION_KEYS = new Set([
   'type',
@@ -38,7 +42,7 @@ const findAttributeFiles = (dir) => {
 };
 
 /** Validate an `attrs` block and append contextual errors to the supplied list. */
-const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attributeKeys } = {}) => {
+const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attributeKeys, project = {}, divi = false } = {}) => {
   if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) {
     errors.push(`${contextLabel}: "attrs" must be an object`);
     return;
@@ -53,17 +57,25 @@ const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attrib
   if (root && attrs.active !== undefined && typeof attrs.active !== 'boolean') {
     errors.push(`${contextLabel}: "attrs.active" must be a boolean`);
   }
-  if (root && attrs.d4 !== undefined && typeof attrs.d4 !== 'string') {
+  if (root && divi && attrs.d4 !== undefined && typeof attrs.d4 !== 'string') {
     errors.push(`${contextLabel}: "attrs.d4" must be a string`);
   }
   if (attrs.classnames !== undefined) {
     const error = validateClassnames(attrs.classnames, { root });
     if (error) {
       errors.push(`${contextLabel}: ${error}`);
-    } else if (root && Array.isArray(attrs.classnames)) {
+    } else if (Array.isArray(attrs.classnames)) {
       for (const rule of attrs.classnames) {
-        if (typeof rule === 'object' && !attributeKeys.includes(rule.attr)) {
+        if (typeof rule === 'object' && rule && (rule.source === 'project'
+          ? !findProjectValue(project, rule.attr).found
+          : root && rule.attr !== undefined && !attributeKeys.includes(rule.attr))) {
           errors.push(`${contextLabel}: Unknown controlling attribute "${rule.attr}"`);
+        }
+        if (rule && typeof rule === 'object' && conditionGroup(rule)) {
+          for (const condition of conditionRules(rule)) {
+            const error = validateConditionReference(condition, attributeKeys, project, 'class condition');
+            if (error) errors.push(`${contextLabel}: ${error}`);
+          }
         }
       }
     }
@@ -74,13 +86,13 @@ const validateAttrsObject = (attrs, contextLabel, errors, { root = false, attrib
   }
 
   if (attrs.style !== undefined) {
-    const error = validateStyle(attrs.style, attributeKeys);
+    const error = validateStyle(attrs.style, attributeKeys, project);
     if (error) errors.push(`${contextLabel}: ${error}`);
   }
 };
 
 /** Validate one attributes.json file and return all errors with its relative path. */
-export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {}) => {
+export const validateAttributesFile = (filePath, { rootDir = process.cwd(), divi = false } = {}) => {
   const rel = path.relative(rootDir, filePath);
   const errors = [];
   let data;
@@ -94,10 +106,15 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return [`${rel}: Root value must be an object`];
   }
+  let project;
+  try { project = readProjectAttributes(rootDir); }
+  catch (error) { return [`${rel}: ${error.message}`]; }
 
   if (data.attrs !== undefined) {
     validateAttrsObject(data.attrs, `${rel} -> root`, errors, {
       root: true,
+      divi,
+      project,
       attributeKeys: Object.keys(data).filter((key) => key !== 'attrs'),
     });
   }
@@ -115,6 +132,8 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
     for (const error of validateAttributeRequirements(key, config)) {
       errors.push(`${rel} -> "${key}": ${error}`);
     }
+    const fieldsError = validateAttributeFields(config);
+    if (fieldsError) errors.push(`${rel} -> "${key}": ${fieldsError}`);
 
     if (config.type !== undefined && !VALID_TYPES.includes(config.type)) {
       errors.push(
@@ -133,6 +152,7 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
     if (config.attrs !== undefined) {
       validateAttrsObject(config.attrs, `${rel} -> "${key}"`, errors, {
         attributeKeys: Object.keys(data).filter((name) => name !== 'attrs'),
+        project,
       });
     }
 
@@ -143,16 +163,25 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
         if (typeof config.if.arg !== 'string' || !config.if.arg.trim()) {
           errors.push(`${rel} -> "${key}": "if.arg" must be a non-empty string`);
         }
-        const ops = Object.keys(config.if).filter((k) => k !== 'arg');
+        if (config.if.source !== undefined && (config.if.source !== 'project' ||
+            typeof config.if.arg !== 'string' || !config.if.arg.startsWith('project.') ||
+            !findProjectValue(project, config.if.arg).found)) {
+          errors.push(`${rel} -> "${key}": Unknown project attribute "${config.if.arg}"`);
+        }
+        const ops = Object.keys(config.if).filter((k) => k !== 'arg' && k !== 'source');
         if (ops.length !== 1 || !VALID_IF_OPS.includes(ops[0])) {
           errors.push(
             `${rel} -> "${key}": "if" must specify exactly one operator from ${VALID_IF_OPS.join(', ')}`
           );
         }
+        if (['isEmpty', 'isNotEmpty', 'includes'].some((operator) => Object.hasOwn(config.if, operator))) {
+          const error = validateConditions(config.if, 'if');
+          if (error) errors.push(`${rel} -> "${key}": ${error}`);
+        }
       }
     }
 
-    if (config.divi !== undefined) {
+    if (divi && config.divi !== undefined) {
       const divi = config.divi;
       if (!divi || typeof divi !== 'object' || Array.isArray(divi)) {
         errors.push(`${rel} -> "${key}": "divi" must be an object`);
@@ -251,10 +280,10 @@ export const validateAttributesFile = (filePath, { rootDir = process.cwd() } = {
 };
 
 /** Build the JSON Schema definition for component or root HTML attributes. */
-const buildAttrsSchema = ({ root = false } = {}) => ({
+const buildAttrsSchema = ({ root = false, divi = false } = {}) => ({
   type: 'object',
   properties: {
-    ...(root ? { active: { type: 'boolean', default: true }, d4: { type: 'string' } } : {}),
+    ...(root ? { active: { type: 'boolean', default: true }, d4: divi ? { type: 'string' } : {} } : {}),
     classnames: {
       oneOf: [
         { type: 'string', minLength: 1, pattern: '\\S' },
@@ -266,14 +295,25 @@ const buildAttrsSchema = ({ root = false } = {}) => ({
               {
                 type: 'object',
                 properties: {
-                  ...(root ? { attr: { type: 'string', minLength: 1, pattern: '\\S' } } : {}),
+                  attr: { type: 'string', minLength: 1, pattern: '\\S' },
+                  source: { const: 'project' },
                   when: { type: ['string', 'number', 'boolean'] },
                   notWhen: { type: ['string', 'number', 'boolean'] },
+                  isEmpty: { const: true },
+                  isNotEmpty: { const: true },
+                  includes: { type: ['string', 'number', 'boolean'] },
+                  all: { type: 'array', minItems: 1, items: { $ref: '#/$defs/conditionRule' } },
+                  any: { type: 'array', minItems: 1, items: { $ref: '#/$defs/conditionRule' } },
                   class: { type: 'string', minLength: 1, pattern: '\\S' },
                   template: { type: 'string', minLength: 1, pattern: '\\S' },
                 },
                 ...(root ? { required: ['attr'] } : {}),
-                anyOf: [{ required: ['when'] }, { required: ['notWhen'] }],
+                allOf: [
+                  { $ref: '#/$defs/conditions' },
+                  { if: { required: ['source'] }, then: { required: ['attr'], properties: { attr: { pattern: '^project\\.' } } } },
+                  ...(!root ? [{ if: { required: ['attr'] }, then: { required: ['source'] } }] : []),
+                ],
+                anyOf: ['when', 'notWhen', 'isEmpty', 'isNotEmpty', 'includes', 'all', 'any'].map((key) => ({ required: [key] })),
                 oneOf: [{ required: ['class'] }, { required: ['template'] }],
                 additionalProperties: false,
               },
@@ -292,12 +332,26 @@ const buildAttrsSchema = ({ root = false } = {}) => ({
             type: 'object',
             properties: {
               attr: { type: 'string', minLength: 1, pattern: '\\S' },
+              source: { const: 'project' },
               when: { type: ['string', 'number', 'boolean'] },
               notWhen: { type: ['string', 'number', 'boolean'] },
+              isEmpty: { const: true },
+              isNotEmpty: { const: true },
+              includes: { type: ['string', 'number', 'boolean'] },
+              all: { type: 'array', minItems: 1, items: { $ref: '#/$defs/conditionRule' } },
+              any: { type: 'array', minItems: 1, items: { $ref: '#/$defs/conditionRule' } },
               value: { type: ['string', 'number'] },
             },
-            required: ['attr', 'value'],
-            anyOf: [{ required: ['when'] }, { required: ['notWhen'] }],
+            required: ['value'],
+            allOf: [
+              { $ref: '#/$defs/conditions' },
+              { if: { required: ['source'] }, then: { properties: { attr: { pattern: '^project\\.' } } } },
+              { if: { anyOf: [{ required: ['all'] }, { required: ['any'] }] }, then: { properties: { attr: false, source: false } } },
+            ],
+            anyOf: [
+              ...['when', 'notWhen', 'isEmpty', 'isNotEmpty', 'includes'].map((key) => ({ required: ['attr', key] })),
+              ...['all', 'any'].map((key) => ({ required: [key] })),
+            ],
             additionalProperties: false,
           },
         ],
@@ -308,13 +362,56 @@ const buildAttrsSchema = ({ root = false } = {}) => ({
 });
 
 /** Build the JSON Schema describing supported component attribute metadata. */
-export const buildSchema = () => ({
+export const buildSchema = ({ divi = false } = {}) => ({
   $schema: 'https://json-schema.org',
+  $defs: {
+    attributeFields: {
+      type: 'object',
+      propertyNames: { minLength: 1, pattern: '\\S', not: { const: 'attrs' } },
+      additionalProperties: { $ref: '#/additionalProperties' },
+    },
+    conditions: {
+      anyOf: [
+        {
+          anyOf: [{ required: ['when'] }, { required: ['notWhen'] }],
+          properties: { isEmpty: false, isNotEmpty: false, includes: false, all: false, any: false },
+        },
+        ...['isEmpty', 'isNotEmpty', 'includes'].map((operator) => ({
+          required: [operator],
+          properties: Object.fromEntries(['when', 'notWhen', 'isEmpty', 'isNotEmpty', 'includes', 'all', 'any']
+            .filter((key) => key !== operator).map((key) => [key, false])),
+        })),
+        ...['all', 'any'].map((group) => ({
+          required: [group],
+          properties: Object.fromEntries(['when', 'notWhen', 'isEmpty', 'isNotEmpty', 'includes', 'all', 'any']
+            .filter((key) => key !== group).map((key) => [key, false])),
+        })),
+      ],
+    },
+    conditionRule: {
+      type: 'object',
+      properties: {
+        attr: { type: 'string', minLength: 1, pattern: '\\S' },
+        source: { const: 'project' },
+        when: { type: ['string', 'number', 'boolean'] },
+        notWhen: { type: ['string', 'number', 'boolean'] },
+        isEmpty: { const: true },
+        isNotEmpty: { const: true },
+        includes: { type: ['string', 'number', 'boolean'] },
+      },
+      required: ['attr'],
+      allOf: [
+        { $ref: '#/$defs/conditions' },
+        { if: { required: ['source'] }, then: { properties: { attr: { pattern: '^project\\.' } } } },
+      ],
+      additionalProperties: false,
+    },
+  },
   title: 'CAWebPublishing Component Attributes',
   type: 'object',
   propertyNames: { minLength: 1, pattern: '\\S' },
   properties: {
-    attrs: buildAttrsSchema({ root: true }),
+    attrs: buildAttrsSchema({ root: true, divi }),
   },
   additionalProperties: {
     type: 'object',
@@ -323,6 +420,9 @@ export const buildSchema = () => ({
       label: { type: 'string', minLength: 1, pattern: '\\S' },
       name: { type: 'string', minLength: 1 },
       type: { type: 'string', enum: VALID_TYPES },
+      fields: { $ref: '#/$defs/attributeFields' },
+      recursive: { type: 'boolean' },
+      defaultValue: {},
       priority: { type: 'number', minimum: 1 },
       category: { type: 'string' },
       description: { type: 'string', minLength: 1, pattern: '\\S' },
@@ -363,14 +463,19 @@ export const buildSchema = () => ({
         required: ['arg'],
         properties: {
           arg: { type: 'string', minLength: 1 },
+          source: { const: 'project' },
           eq: {},
           neq: {},
           truthy: { type: 'boolean' },
           exists: { type: 'boolean' },
-          includes: {},
+          isEmpty: { const: true },
+          isNotEmpty: { const: true },
+          includes: { type: ['string', 'number', 'boolean'] },
         },
         minProperties: 2,
-        maxProperties: 2,
+        maxProperties: 3,
+        allOf: [{ if: { required: ['source'] }, then: { properties: { arg: { pattern: '^project\\.' } } } }],
+        oneOf: VALID_IF_OPS.map((operator) => ({ required: [operator] })),
         additionalProperties: false,
       },
       validation: {
@@ -384,7 +489,7 @@ export const buildSchema = () => ({
         },
         additionalProperties: false,
       },
-      divi: {
+      divi: !divi ? {} : {
         type: 'object',
         properties: {
           type: { type: 'string', minLength: 1 },
@@ -414,6 +519,10 @@ export const buildSchema = () => ({
     dependentRequired: {
       labels: ['options'],
     },
+    dependentSchemas: {
+      fields: { required: ['type'], properties: { type: { enum: ['array', 'object'] } } },
+      recursive: { required: ['type'], properties: { type: { const: 'array' } } },
+    },
     if: {
       required: ['validation'],
       properties: {
@@ -437,8 +546,8 @@ export const buildSchema = () => ({
 export function generateAttributesSchema(options = {}) {
   const { rootDir, roots, schemaPath } = resolveProjectOptions(options);
   const files = roots.flatMap(findAttributeFiles);
-  const validationErrors = files.flatMap((file) => validateAttributesFile(file, { rootDir }));
-  const schemaText = `${JSON.stringify(buildSchema(), null, 2)}\n`;
+  const validationErrors = files.flatMap((file) => validateAttributesFile(file, { rootDir, divi: options.divi === true }));
+  const schemaText = `${JSON.stringify(buildSchema(options), null, 2)}\n`;
 
   if (options.check) {
     const existing = fs.existsSync(schemaPath)

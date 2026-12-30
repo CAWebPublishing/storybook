@@ -4,8 +4,10 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import { findNode, flattenTree, flattenDisplayTree, moveSibling, removeNode, restoreNode } from '../src/addons/element-builder/treeModel.js';
+import { findNode, flattenTree, flattenDisplayTree, moveSibling, removeNode, restoreNode, setClassRuleOperator } from '../src/addons/element-builder/treeModel.js';
 import { buildArgTypes } from '@caweb/storybook/utils/buildArgTypes.js';
+import { CONTROLS_PREVIEW_EVENT, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT } from '../src/addons/shared/events.js';
+import { includeConditionalArg } from 'storybook/internal/csf';
 
 test('restoring a deleted subtree preserves later edits and reports missing parents or duplicate IDs', () => {
   const child = { id: 'child', tag: 'span', children: [{ id: 'grandchild', tag: 'b', children: [] }] };
@@ -179,7 +181,7 @@ test('promoting a subtree stops before outer text, then traverses text and void 
 });
 
 /** Mount a builder against mocked Storybook state and APIs for interaction tests. */
-async function createHarness(builder, { elementsEnabled = false } = {}) {
+async function createHarness(builder, { elementsEnabled = false, projectAttributes = {}, requiresOverwriteConfirmation = false, initialElements, nestedReferences = [] } = {}) {
   const channel = new EventEmitter();
   const instances = [];
   let current;
@@ -189,7 +191,7 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     other: { label: 'Other', description: 'Other text', type: 'string', priority: 2 },
   };
   let defaults = { title: 'Saved', other: '' };
-  let elements = [{
+  let elements = initialElements || [{
     id: 'root', tag: 'div', attrs: { classnames: [], id: '', style: {} }, text: 'Original',
     htmlAttrs: {}, bind: '', children: [{
       id: 'child', tag: 'span', attrs: { classnames: [], id: '', style: {} },
@@ -220,6 +222,8 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     if (url.startsWith('/__caweb/scss')) {
       return response({ source: '.card {}', revision: 'revision' });
     }
+    if (url === '/__caweb/nested-components') return response({ components: [] });
+    if (url === '/__caweb/nested-resolve') return response({ references: nestedReferences });
     if (url.startsWith('/__caweb/attributes') && attributeResponse && options.method) {
       const override = attributeResponse(url, options.method, body);
       if (override) return response(override);
@@ -240,14 +244,17 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
         delete defaults[body.key];
         return response({ attributes, defaults, order: Object.keys(attributes), restoreToken: token, updatedStories: [] });
       }
-      return response({ attributes, defaults, order: Object.keys(attributes) });
+      return response({ attributes, defaults, order: Object.keys(attributes), projectAttributes });
     }
     if (options.method === 'POST') elements = body.elements;
-    return response({ elements });
+    return response({ elements, projectAttributes, requiresOverwriteConfirmation });
   };
   const same = (left, right) => left && right && left.length === right.length &&
     left.every((value, i) => Object.is(value, right[i]));
   const hooks = {
+    cloneElement(element, props) {
+      return { ...element, props: { ...element.props, ...props } };
+    },
     createElement(type, props, ...children) {
       return { type, props: { ...props, children: children.length === 1 ? children[0] : children } };
     },
@@ -286,7 +293,7 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     },
   };
   const addons = {
-    register: (_id, callback) => callback(),
+    register: (_id, callback) => callback(api),
     add: (_id, config) => { renderPanel = config.render; },
     getChannel: () => channel,
     getElements: () => elementsEnabled ? { 'caweb/element-builder/panel': {} } : {},
@@ -299,13 +306,14 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
   const require = (name) => {
     if (name === 'react') return hooks;
     if (name === 'storybook/manager-api') return manager;
-    if (name === 'storybook/internal/core-events') return { STORY_ARGS_UPDATED: 'args', STORY_PREPARED: 'prepared' };
+    if (name === 'storybook/internal/core-events') return { STORY_ARGS_UPDATED: 'args', STORY_PREPARED: 'prepared', STORY_CHANGED: 'changed' };
+    if (name === 'storybook/internal/csf') return { includeConditionalArg };
     if (['postcss', 'postcss-scss', 'postcss-selector-parser'].includes(name)) return createRequire(import.meta.url)(name);
     throw new Error(`Unexpected dependency: ${name}`);
   };
   const storage = new Map();
   const window = {
-    location: { search: `?path=/story/${story.id}` },
+    location: { origin: 'http://localhost', search: `?path=/story/${story.id}` },
     sessionStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
   };
   const module = { exports: {} };
@@ -313,9 +321,10 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     require, module, module.exports, fetch, window
   );
   const rendered = renderPanel({ active: true });
-  const Component = builder === 'scss' ? rendered.props.children.type : rendered.type;
-  function mount() {
-    const instance = { slots: [], index: 0, effects: [], changed: true };
+  const boundary = builder === 'scss' ? rendered.props.children : rendered;
+  const Component = boundary.props.children.type;
+  function mount(component = Component, getProps = () => ({})) {
+    const instance = { slots: [], index: 0, effects: [], changed: true, component, getProps };
     instances.push(instance);
     return instance;
   }
@@ -328,7 +337,7 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
         instance.changed = false;
         instance.index = 0;
         instance.effects = [];
-        instance.tree = Component({ active: true });
+        instance.tree = instance.component({ active: true, attributeTarget: story.parameters?.caweb?.attributeTarget, ...instance.getProps() });
         for (const effect of instance.effects) effect();
       }
     }
@@ -344,7 +353,9 @@ async function createHarness(builder, { elementsEnabled = false } = {}) {
     const visit = (node) => {
       if (Array.isArray(node)) return node.flatMap(visit);
       if (!node || typeof node !== 'object') return [];
-      return [...(predicate(node) ? [node] : []), ...visit(node.props?.children)];
+      const sharedConditions = ['ConditionsEditor', 'ConditionFields'].includes(node.type?.name)
+        ? visit(node.type(node.props)) : [];
+      return [...(predicate(node) ? [node] : []), ...sharedConditions, ...visit(node.props?.children)];
     };
     return visit(instance.tree);
   }
@@ -386,6 +397,25 @@ test('SCSS Builder shows the element output pane only when Element Builder is en
   }
 });
 
+test('Element Builder previews edits automatically and restores the story on discard', async () => {
+  const app = await createHarness('element');
+  const instance = app.mount();
+  await app.settle();
+  const previews = [];
+  const clears = [];
+  app.channel.on(LIVE_PREVIEW_EVENT, (payload) => previews.push(payload));
+  app.channel.on(LIVE_PREVIEW_CLEAR_EVENT, (payload) => clears.push(payload));
+  assert.equal(app.find(instance, (node) => node.type === 'label' &&
+    String(node.props.children).includes('Live preview')).length, 0);
+  app.button(instance, '+ Add Child').props.onClick();
+  await app.settle();
+  assert.equal(previews.at(-1).storyId, 'element-story');
+  assert.ok(previews.at(-1).elements.length);
+  await app.button(instance, 'Discard Unsaved Changes').props.onClick();
+  await app.settle();
+  assert.equal(clears.at(-1).storyId, 'element-story');
+});
+
 test('Attribute Builder category edits immediately update Controls metadata', async () => {
   const app = await createHarness('attribute');
   const instance = app.mount();
@@ -410,6 +440,143 @@ test('Attribute Builder category edits immediately update Controls metadata', as
   assert.equal(app.getStory().argTypes.title.table.category, '');
 });
 
+test('Attribute Builder edits and adds nested fields with live metadata and blocks incomplete saves', async () => {
+  const app = await createHarness('attribute');
+  const attributes = { items: { label: 'Items', description: 'Menu items', type: 'array', control: 'object',
+    fields: { label: { label: 'Label', description: 'Label text', type: 'string', control: 'text', defaultValue: 'Short' } } } };
+  app.setAttributes(attributes);
+  app.getStory().args = { items: [{ label: 'Short' }] };
+  app.getStory().argTypes = buildArgTypes(attributes);
+  const events = [];
+  app.channel.on(CONTROLS_PREVIEW_EVENT, (payload) => events.push(payload));
+  const parent = app.mount();
+  await app.settle();
+  app.find(parent, (node) => node.type === 'select')[0].props.onChange({ target: { value: 'items' } });
+  app.flush();
+  const editor = () => app.find(parent, (node) => node.type?.name === 'AttributeFieldsEditor')[0];
+  let external;
+  const child = app.mount(editor().type, () => external || editor().props);
+  app.flush();
+  app.find(child, (node) => node.type === 'select')[0].props.onChange({ target: { value: 'label' } });
+  app.flush();
+  const core = () => app.find(child, (node) => node.type?.name === 'CoreControlSection')[0];
+  core().props.update('control', 'radio');
+  app.flush();
+  app.find(child, (node) => node.type?.name === 'OptionsAndConditionSection')[0].props.update('optionsText', 'Short\nLong');
+  app.flush();
+  const preview = events.findLast((payload) => payload.attributes);
+  assert.equal(preview.attributes.items.fields.label.control, 'radio');
+  assert.deepEqual(preview.attributes.items.fields.label.options, ['Short', 'Long']);
+  assert.deepEqual(app.getStory().args.items, [{ label: 'Short' }]);
+  core().props.update('label', 'Editable label ');
+  app.flush();
+  assert.equal(core().props.form.label, 'Editable label ');
+  const current = editor().props;
+  external = { ...current, form: { ...current.form, extraFields: { ...current.form.extraFields, fields: {
+    ...current.form.extraFields.fields,
+    label: { ...current.form.extraFields.fields.label, label: 'Reloaded label', control: 'text' },
+  } } } };
+  child.changed = true;
+  app.flush();
+  assert.equal(core().props.form.label, 'Reloaded label');
+  assert.equal(core().props.form.control, 'text');
+  external = undefined;
+  child.changed = true;
+  app.flush();
+  app.find(child, (node) => node.type === 'select')[0].props.onChange({ target: { value: '' } });
+  app.flush();
+  for (const [name, value] of [['key', 'target'], ['label', 'Target'], ['description', 'Target window']]) {
+    core().props.update(name, value);
+    app.flush();
+  }
+  assert.equal(events.findLast((payload) => payload.attributes).attributes.items.fields.target.label, 'Target');
+  core().props.update('description', ' ');
+  app.flush();
+  const before = app.requests.length;
+  await parent.tree.props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.equal(app.requests.length, before);
+  assert.match(JSON.stringify(parent.tree), /description.*required/i);
+});
+
+test('Attribute Builder routes project metadata and events explicitly without loading component elements', async () => {
+  const app = await createHarness('attribute');
+  const target = { scope: 'project', namespace: 'navigation' };
+  app.getStory().title = 'Settings/Navigation';
+  app.getStory().parameters = { caweb: { attributeTarget: target } };
+  const attributes = { menu: { label: 'Menu', description: 'Menu style', type: 'string', control: 'select',
+    options: ['singlelevel', 'dropdown'] } };
+  app.setAttributes(attributes);
+  app.getStory().argTypes = buildArgTypes(attributes);
+  const events = [];
+  app.channel.on('caweb/attributes/updated', (payload) => events.push(payload));
+  const instance = app.mount();
+  await app.settle();
+  const loaded = app.requests.find((request) => request.url.startsWith('/__caweb/attributes?'));
+  const query = new URL(loaded.url, 'http://localhost').searchParams;
+  assert.deepEqual(JSON.parse(query.get('target')), target);
+  assert.equal(query.get('componentDir'), 'project:navigation');
+  assert.equal(app.requests.some((request) => request.url.startsWith('/__caweb/elements')), false);
+  assert.equal(app.find(instance, (node) => node.type === 'input' && node.props.readOnly)[0].props.value, 'project:navigation');
+  assert.equal(app.find(instance, (node) => node.type === 'option' &&
+    node.props.children === 'Edit: root attrs (component root)').length, 0);
+  assert.equal(app.button(instance, 'Regenerate Schema').props.disabled, true);
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: 'menu' } });
+  app.flush();
+  app.find(instance, (node) => node.type?.name === 'CoreControlSection')[0].props.update('description', 'Updated style');
+  app.flush();
+  app.setAttributeResponse((url, method, body) => method === 'POST'
+    ? { key: body.key, attributes, defaults: {}, order: ['menu'] } : null);
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  const posted = app.requests.find((request) => request.method === 'POST' && request.url === '/__caweb/attributes');
+  assert.deepEqual(posted.body.target, target);
+  assert.equal(posted.body.definition.description, 'Updated style');
+  assert.deepEqual(events.at(-1).target, target);
+  assert.equal(events.at(-1).componentDir, 'project:navigation');
+});
+
+test('all component builders honor explicit directories independently of story titles', async () => {
+  for (const builder of ['attribute', 'element', 'scss']) {
+    const app = await createHarness(builder);
+    app.getStory().title = 'Examples/Completely Different';
+    app.getStory().parameters = { caweb: { attributeTarget: {
+      scope: 'component', componentDir: 'src/semantics/header/navigation',
+    } } };
+    app.mount();
+    await app.settle();
+    assert.ok(app.requests.some((request) => {
+      const url = new URL(request.url, 'http://localhost');
+      return url.searchParams.get('componentDir') === 'src/semantics/header/navigation';
+    }));
+    assert.equal(app.requests.some((request) => request.url.includes('completely-different')), false);
+  }
+});
+
+test('Divi editing and automatic mappings are available only when enabled', async (t) => {
+  const original = globalThis.__CAWEB_STORYBOOK_OPTIONS__;
+  t.after(() => {
+    if (original === undefined) delete globalThis.__CAWEB_STORYBOOK_OPTIONS__;
+    else globalThis.__CAWEB_STORYBOOK_OPTIONS__ = original;
+  });
+  for (const divi of [false, true]) {
+    globalThis.__CAWEB_STORYBOOK_OPTIONS__ = { divi };
+    const app = await createHarness('attribute');
+    const instance = app.mount();
+    await app.settle();
+    await app.button(instance, 'Load').props.onClick();
+    app.flush();
+    app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: 'title' } });
+    app.flush();
+    const section = () => app.find(instance, (node) => node.type?.name === 'CoreControlSection')[0];
+    section().props.update('control', 'boolean');
+    app.flush();
+    assert.equal(app.find(instance, (node) => node.type?.name === 'DiviMappingSection').length, divi ? 1 : 0);
+    assert.equal(section().props.form.diviType, divi ? 'toggle' : '');
+    assert.equal(app.find(instance, (node) => node.type?.name === 'HtmlAttrsSection')[0].props.diviEnabled, divi);
+  }
+});
+
 test('builders target kebab-case component directories from PascalCase story titles', async () => {
   for (const builder of ['attribute', 'element', 'scss']) {
     const app = await createHarness(builder);
@@ -428,7 +595,7 @@ test('builders target kebab-case component directories from PascalCase story tit
     app.flush();
     await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
     assert.deepEqual(app.requests.filter((request) => request.url === '/__caweb/attributes' && request.method === 'POST').at(-1).body,
-      { componentDir: 'src/components/fullwidth-panel', rootAttrs: { active: false } });
+      { componentDir: 'src/components/fullwidth-panel', rootAttrs: { active: false }, confirmShared: false });
   }
 });
 
@@ -564,6 +731,37 @@ test('Attribute Builder resolves root templates as Controls change while preserv
   assert.deepEqual(output(), raw);
 });
 
+test('Attribute Builder resolves project attributes separately from Controls', async () => {
+  const app = await createHarness('attribute', { projectAttributes: { logo: 'project-logo', size: 0 } });
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ attrs: { id: '{{logo}}-{{project.logo}}', style: { opacity: '{{project.size}}' } } });
+  app.updateArgs({ logo: 'component-logo' });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '__root_attrs__' } });
+  app.flush();
+  app.button(instance, 'Resolved attrs').props.onClick();
+  app.flush();
+  const output = JSON.parse(app.find(instance, (node) => node.type === 'pre')[0].props.children);
+  assert.deepEqual(output, { attrs: { id: 'component-logo-project-logo', style: { opacity: 0 } } });
+});
+
+test('Attribute Builder exposes nested project attributes to its editors and resolved preview', async () => {
+  const app = await createHarness('attribute', { projectAttributes: { google: { search: 'cx-id' } } });
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ attrs: { id: '{{project.google.search}}' } });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  app.find(instance, (node) => node.type === 'select')[0].props.onChange({ target: { value: '__root_attrs__' } });
+  app.flush();
+  assert.ok(app.find(instance, (node) => node.type?.name === 'HtmlAttrsSection')[0].props.projectKeys.includes('project.google.search'));
+  app.button(instance, 'Resolved attrs').props.onClick();
+  app.flush();
+  assert.equal(JSON.parse(app.find(instance, (node) => node.type === 'pre')[0].props.children).attrs.id, 'cx-id');
+});
+
 test('Attribute Builder resolves selected attribute rules and unsaved templates without modifying defaults', async () => {
   const app = await createHarness('attribute');
   const instance = app.mount();
@@ -669,6 +867,17 @@ test('Element Builder enables boundary movement and saves children outside their
     assert.equal(saved.find((node) => node.id === 'child').text, 'Child');
     assert.deepEqual(saves, [{ componentDir: 'src/components/card' }]);
   }
+});
+
+test('Element Builder saves over existing files without prompting', async () => {
+  const app = await createHarness('element', { requiresOverwriteConfirmation: true });
+  const instance = app.mount();
+  await app.settle();
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  const save = app.requests.find((request) => request.url === '/__caweb/elements' && request.method === 'POST');
+  assert.equal(save.body.confirmOverwrite, true);
+  assert.equal(save.body.elements[0].id, 'root');
 });
 
 test('Element Builder restores saved deletions as a draft without losing later edits', async () => {
@@ -777,6 +986,365 @@ test('Element Builder shows read-only bound tags and blocks incompatible content
   app.flush();
   assert.equal(app.getElements()[0].bind, 'title');
   assert.equal(app.getStory().args.heading, 'h3');
+});
+
+test('Element Builder lists tags alphabetically and saves form, input, and heading tags', async () => {
+  const app = await createHarness('element', {
+    initialElements: [{ id: 'root', tag: 'div', attrs: { classnames: [] }, children: [] }],
+  });
+  const instance = app.mount();
+  await app.settle();
+  const tagSelect = () => app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === 'Tag (fallback)')[0].props.children[1];
+  const options = tagSelect().props.children.map((option) => option.props.value);
+  assert.deepEqual(options, [...options].sort());
+  for (const tag of ['form', 'input', 'h5', 'h6']) {
+    assert.ok(options.includes(tag));
+    tagSelect().props.onChange({ target: { value: tag } });
+    app.flush();
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    app.flush();
+    assert.equal(app.getElements()[0].tag, tag);
+  }
+});
+
+test('Element Builder offers and saves project visibility attributes', async () => {
+  const app = await createHarness('element', { projectAttributes: { colorscheme: 'oceanside' } });
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ 'project.colorscheme': { type: 'string' } });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  const field = (label) => app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === label)[0].props.children[1];
+  field('Visibility').props.onChange({ target: { value: 'conditional' } });
+  app.flush();
+  const projectOptions = app.find(instance, (node) => node.type === 'optgroup' && node.props.label === 'Project attributes');
+  assert.equal(projectOptions.length, 1);
+  assert.ok(app.find(instance, (node) => node.type === 'option' && node.props.value === 'component:project.colorscheme').length);
+  assert.ok(app.find(instance, (node) => node.type === 'option' && node.props.value === 'project:project.colorscheme').length);
+  field('Visibility attribute').props.onChange({ target: { value: 'project:project.colorscheme' } });
+  app.flush();
+  app.find(instance, (node) => node.type?.name === 'RuleValueInput' &&
+    node.props.label === 'Visibility when equal to')[0].props.onChange('oceanside');
+  await app.settle();
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.deepEqual(app.getElements()[0].visibility, { attr: 'project.colorscheme', when: 'oceanside', source: 'project' });
+});
+
+test('Element Builder offers nested project attributes and nested array repeat sources', async () => {
+  const app = await createHarness('element', { projectAttributes: { google: { search: 'cx-id', links: [{ label: 'One' }] } } });
+  const instance = app.mount();
+  await app.settle();
+  const field = (label) => app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === label)[0].props.children[1];
+  assert.ok(app.find(instance, (node) => node.type === 'option' && node.props.value === 'project.google.search').length);
+  assert.ok(app.find(instance, (node) => node.type === 'option' && node.props.value === 'project:project.google.links').length);
+  field('Content binding source').props.onChange({ target: { value: 'project' } });
+  app.flush();
+  field('Bind attribute key').props.onChange({ target: { value: 'project.google.search' } });
+  app.flush();
+  assert.ok(app.find(instance, (node) => node.type === 'input' && node.props.value === 'cx-id' && node.props.readOnly).length);
+  field('Visibility').props.onChange({ target: { value: 'conditional' } });
+  app.flush();
+  field('Visibility attribute').props.onChange({ target: { value: 'project:project.google.search' } });
+  app.flush();
+  app.find(instance, (node) => node.type?.name === 'RuleValueInput' &&
+    node.props.label === 'Visibility when equal to')[0].props.onChange('cx-id');
+  await app.settle();
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.equal(app.getElements()[0].bind, 'project.google.search');
+  assert.deepEqual(app.getElements()[0].visibility, { attr: 'project.google.search', source: 'project', when: 'cx-id' });
+});
+
+test('Element Builder offers project attributes for conditional HTML attributes', async () => {
+  const app = await createHarness('element', { projectAttributes: { external: true } });
+  const instance = app.mount();
+  await app.settle();
+  app.button(instance, '+ Add attribute').props.onClick();
+  app.flush();
+  app.find(instance, (node) => node.type === 'input' && node.props.placeholder === 'aria-label')[0]
+    .props.onChange({ target: { value: 'target' } });
+  app.flush();
+  app.find(instance, (node) => node.type === 'input' && node.props.placeholder === 'value or {{attrKey}}')[0]
+    .props.onChange({ target: { value: '_blank' } });
+  app.flush();
+  const field = (label) => app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === label)[0].props.children[1];
+  field('Attribute visibility').props.onChange({ target: { value: 'conditional' } });
+  app.flush();
+  field('Condition attribute').props.onChange({ target: { value: 'project:project.external' } });
+  app.flush();
+  assert.ok(app.find(instance, (node) => node.type === 'option' && node.props.value === 'project:project.external').length);
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.deepEqual(app.getElements()[0].htmlAttrs.target, {
+    attr: 'project.external', source: 'project', when: true, value: '_blank',
+  });
+});
+
+test('Element Builder binds project content and tags without editing Controls', async () => {
+  const app = await createHarness('element', { projectAttributes: { title: 'Project title', heading: 'h2' } });
+  const instance = app.mount();
+  await app.settle();
+  const field = (label) => app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === label)[0].props.children[1];
+  const change = (label, value) => {
+    field(label).props.onChange({ target: { value } });
+    app.flush();
+  };
+  change('Content binding source', 'project');
+  change('Bind attribute key', 'project.title');
+  change('Tag binding source', 'project');
+  change('Bind tag key', 'project.heading');
+  const bound = app.find(instance, (node) => node.type === 'input' &&
+    node.props.value === 'Project title');
+  assert.ok(bound.some((node) => node.props.readOnly && !node.props.onChange));
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.equal(app.getElements()[0].bindSource, 'project');
+  assert.equal(app.getElements()[0].tagBindSource, 'project');
+  assert.deepEqual(app.getStory().args, {});
+});
+
+test('Element Builder offers project arrays for repeated elements', async () => {
+  const app = await createHarness('element', { projectAttributes: { links: [{ label: 'One' }] } });
+  const instance = app.mount();
+  await app.settle();
+  const field = app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === 'Repeat for each')[0].props.children[1];
+  field.props.onChange({ target: { value: 'project:project.links' } });
+  app.flush();
+  await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.equal(app.getElements()[0].repeat, 'project.links');
+  assert.equal(app.getElements()[0].repeatSource, 'project');
+});
+
+test('Element Builder binds nested component values to project attributes', async () => {
+  const node = { id: 'root', tag: 'div', component: 'src/components/child', children: [] };
+  const reference = { id: 'root', component: node.component, htmlPath: 'components/child/child.html',
+    jsxImport: '../child/child.jsx', attributes: { title: { type: 'string' } } };
+  const app = await createHarness('element', {
+    projectAttributes: { title: 'Read only' }, initialElements: [node], nestedReferences: [reference],
+  });
+  const instance = app.mount();
+  await app.settle();
+  const selector = app.find(instance, (element) => element.type === 'label' &&
+    Array.isArray(element.props.children) && element.props.children[0] === 'title')[0].props.children[1];
+  selector.props.onChange({ target: { value: 'project:project.title' } });
+  app.flush();
+  await app.find(instance, (element) => element.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.deepEqual(app.getElements()[0].bindings.title, { source: 'project', attr: 'project.title' });
+});
+
+test('Element Builder saves a nested component binding to a nested project attribute', async () => {
+  const node = { id: 'root', tag: 'div', component: 'src/components/child', children: [] };
+  const reference = { id: 'root', component: node.component, htmlPath: 'components/child/child.html',
+    jsxImport: '../child/child.jsx', attributes: { title: { type: 'string' } } };
+  const app = await createHarness('element', {
+    projectAttributes: { google: { search: 'cx-id' } }, initialElements: [node], nestedReferences: [reference],
+  });
+  const instance = app.mount();
+  await app.settle();
+  const selector = app.find(instance, (element) => element.type === 'label' &&
+    Array.isArray(element.props.children) && element.props.children[0] === 'title')[0].props.children[1];
+  selector.props.onChange({ target: { value: 'project:project.google.search' } });
+  app.flush();
+  await app.find(instance, (element) => element.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.deepEqual(app.getElements()[0].bindings.title, { source: 'project', attr: 'project.google.search' });
+});
+
+test('Element Builder selects a project default for conditional class rules', async () => {
+  const node = { id: 'root', tag: 'div', attrs: { classnames: [{ when: true, class: 'on' }] }, children: [] };
+  const app = await createHarness('element', { projectAttributes: { enabled: true }, initialElements: [node] });
+  const instance = app.mount();
+  await app.settle();
+  const selector = app.find(instance, (element) => element.type === 'label' &&
+    Array.isArray(element.props.children) && element.props.children[0] === 'Default class rule attribute')[0].props.children[1];
+  selector.props.onChange({ target: { value: 'project:project.enabled' } });
+  app.flush();
+  await app.find(instance, (element) => element.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  app.flush();
+  assert.equal(app.getElements()[0].classBind, 'project.enabled');
+  assert.equal(app.getElements()[0].classBindSource, 'project');
+});
+
+test('Element Builder edits and saves array visibility operators', async () => {
+  const app = await createHarness('element');
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ choices: { type: 'array' } });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  const field = (label) => app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === label)[0].props.children[1];
+  const change = (label, value) => {
+    field(label).props.onChange({ target: { value } });
+    app.flush();
+  };
+  const save = async () => {
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    app.flush();
+  };
+  change('Visibility', 'conditional');
+  change('Visibility attribute', 'component:choices');
+  change('Visibility operator', 'isEmpty');
+  assert.equal(app.find(instance, (node) => node.type?.name === 'RuleValueInput' &&
+    node.props.label.startsWith('Visibility')).length, 0);
+  await save();
+  assert.deepEqual(app.getElements()[0].visibility, { attr: 'choices', isEmpty: true });
+
+  change('Visibility operator', 'isNotEmpty');
+  assert.equal(app.find(instance, (node) => node.type?.name === 'RuleValueInput' &&
+    node.props.label.startsWith('Visibility')).length, 0);
+  await save();
+  assert.deepEqual(app.getElements()[0].visibility, { attr: 'choices', isNotEmpty: true });
+
+  change('Visibility operator', 'includes');
+  const input = app.find(instance, (node) => node.type?.name === 'RuleValueInput' &&
+    node.props.label === 'Visibility when array includes')[0];
+  input.props.onChange('featured');
+  app.flush();
+  await save();
+  assert.deepEqual(app.getElements()[0].visibility, { attr: 'choices', includes: 'featured' });
+  change('Visibility operator', 'when');
+  await save();
+  assert.deepEqual(app.getElements()[0].visibility, { attr: 'choices', when: 'featured' });
+});
+
+test('Element Builder edits, validates, and saves shared AND/OR visibility groups', async () => {
+  const app = await createHarness('element');
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ choices: { type: 'array' }, layout: { type: 'string' } });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  const change = (label, value) => {
+    const field = app.find(instance, (node) => node.type === 'label' &&
+      Array.isArray(node.props.children) && node.props.children[0] === label)[0].props.children[1];
+    field.props.onChange({ target: { value } });
+    app.flush();
+  };
+  const save = async () => {
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    app.flush();
+  };
+  change('Visibility', 'conditional');
+  change('Visibility attribute', 'component:choices');
+  change('Visibility operator', 'isNotEmpty');
+  change('Visibility match', 'all');
+  app.button(instance, '+ Add condition').props.onClick();
+  app.flush();
+  change('Condition 2 attribute', 'component:layout');
+  change('Condition 2 operator', 'notWhen');
+  app.find(instance, (node) => node.type?.name === 'RuleValueInput' &&
+    node.props.label === 'Condition 2 when not equal to')[0].props.onChange('custom');
+  app.flush();
+  const conditions = [{ attr: 'choices', isNotEmpty: true }, { attr: 'layout', notWhen: 'custom' }];
+  await save();
+  assert.deepEqual(app.getElements()[0].visibility, { all: conditions });
+  change('Visibility match', 'any');
+  await save();
+  assert.deepEqual(app.getElements()[0].visibility, { any: conditions });
+  change('Visibility match', 'single');
+  await save();
+  assert.deepEqual(app.getElements()[0].visibility, conditions[0]);
+});
+
+test('extra HTML attribute visibility uses shared array operators and preserves its value across AND/OR edits', async () => {
+  const node = { id: 'root', tag: 'div', attrs: { classnames: [] }, children: [],
+    htmlAttrs: { title: { attr: 'choices', isNotEmpty: true, value: 'matched' } } };
+  const app = await createHarness('element', { initialElements: [node] });
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ choices: { type: 'array' }, layout: { type: 'string' } });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  const field = (label) => app.find(instance, (node) => node.type === 'label' &&
+    Array.isArray(node.props.children) && node.props.children[0] === label)[0].props.children[1];
+  const change = (label, value) => {
+    field(label).props.onChange({ target: { value } });
+    app.flush();
+  };
+  const save = async () => {
+    await app.find(instance, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    app.flush();
+  };
+  const options = JSON.stringify(field('Condition operator').props.children);
+  for (const operator of ['isEmpty', 'isNotEmpty', 'includes']) assert.ok(options.includes(operator));
+  change('Condition match', 'all');
+  app.button(instance, '+ Add condition').props.onClick();
+  app.flush();
+  change('Condition 2 attribute', 'component:layout');
+  change('Condition 2 operator', 'notWhen');
+  app.find(instance, (node) => node.type?.name === 'RuleValueInput' &&
+    node.props.label === 'Condition 2 when not equal to')[0].props.onChange('custom');
+  app.flush();
+  const conditions = [{ attr: 'choices', isNotEmpty: true }, { attr: 'layout', notWhen: 'custom' }];
+  await save();
+  assert.deepEqual(app.getElements()[0].htmlAttrs.title, { all: conditions, value: 'matched' });
+  change('Condition match', 'any');
+  await save();
+  assert.deepEqual(app.getElements()[0].htmlAttrs.title, { any: conditions, value: 'matched' });
+  for (const index of [2, 1]) {
+    app.find(instance, (node) => node.type === 'button' &&
+      node.props['aria-label'] === `Remove condition ${index}`)[0].props.onClick();
+    app.flush();
+  }
+  const saves = () => app.requests.filter((request) => request.url === '/__caweb/elements' && request.method === 'POST').length;
+  const before = saves();
+  await save();
+  assert.equal(saves(), before, 'An empty group must not be persisted');
+  change('Condition match', 'single');
+  change('Condition attribute', 'component:choices');
+  change('Condition operator', 'isEmpty');
+  await save();
+  assert.deepEqual(app.getElements()[0].htmlAttrs.title, { attr: 'choices', isEmpty: true, value: 'matched' });
+  change('Attribute visibility', 'always');
+  await save();
+  assert.equal(app.getElements()[0].htmlAttrs.title, 'matched');
+});
+
+test('Element Builder saves array classnames and conditional HTML attributes', async () => {
+  const node = { id: 'root', tag: 'div', attrs: {
+    classnames: [{ attr: 'choices', when: true, class: 'matched' }],
+  }, htmlAttrs: { title: { attr: 'choices', when: true, value: 'matched' } }, children: [] };
+  const app = await createHarness('element', { initialElements: [node] });
+  const instance = app.mount();
+  await app.settle();
+  app.setAttributes({ choices: { type: 'array' } });
+  await app.button(instance, 'Load').props.onClick();
+  app.flush();
+  const field = (label) => app.find(instance, (element) => element.type === 'label' &&
+    Array.isArray(element.props.children) && element.props.children[0] === label)[0].props.children[1];
+  for (const operator of ['isEmpty', 'isNotEmpty', 'includes']) {
+    const editor = app.find(instance, (element) => element.type?.name === 'ClassnamesEditor' &&
+      !element.props.readOnly)[0];
+    const entry = setClassRuleOperator(editor.props.entries[0], operator);
+    editor.props.onChange([{ ...entry, ...(operator === 'includes' ? { includes: false } : {}) }]);
+    field('Condition operator').props.onChange({ target: { value: operator } });
+    app.flush();
+    const inputs = app.find(instance, (element) => element.type?.name === 'RuleValueInput' &&
+      element.props.label === 'When array includes');
+    assert.equal(inputs.length, operator === 'includes' ? 1 : 0);
+    if (operator === 'includes') {
+      inputs[0].props.onChange(false);
+      app.flush();
+    }
+    await app.find(instance, (element) => element.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    app.flush();
+    assert.deepEqual(app.getElements()[0].attrs.classnames, [{
+      attr: 'choices', [operator]: operator === 'includes' ? false : true, class: 'matched',
+    }]);
+    assert.deepEqual(app.getElements()[0].htmlAttrs.title, {
+      attr: 'choices', [operator]: operator === 'includes' ? false : true, value: 'matched',
+    });
+  }
 });
 
 test('Element Builder reports invalid style JSON and saves valid CSS property names', async () => {

@@ -1,14 +1,44 @@
 import { applyPriorityOrder, buildArgTypes } from '../../utils/buildArgTypes.js';
 import { CONTROLS_PREVIEW_EVENT } from '../shared/events.js';
+import { matchesArrayControlCondition, parseArrayConditionMirror } from '../../utils/includesMirror.js';
+import { normalizeAttributeTarget } from '../../utils/attributeTarget.js';
 
 const previews = new Map();
 /** Test own-property presence without confusing a missing arg with an undefined value. */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-/** Persist pending color-control defaults before invoking Storybook's save action. */
-export async function saveControlsStory(api, saveStory) {
+/** Save targeted project values or prepare color defaults before native story saving. */
+export async function saveControlsStory(api, saveStory, onSaved) {
   const story = api.getCurrentStoryData();
   if (story?.type !== 'story') throw new Error('Saving Controls requires the current story.');
+  const rawTarget = story.parameters?.caweb?.attributeTarget;
+  const target = rawTarget === undefined ? null : normalizeAttributeTarget(rawTarget);
+  if (target?.scope === 'project') {
+    if (story.refId) throw new Error('Saving project values requires a local story.');
+    const endpoint = story.parameters.caweb.projectValuesEndpoint || '/__caweb/project-values';
+    if (typeof endpoint !== 'string' || !/^\/__caweb\/[a-z0-9-]+$/.test(endpoint)) {
+      throw new Error('Project values require a local CAWeb save endpoint.');
+    }
+    const savedArgs = { ...story.args };
+    const values = Object.fromEntries(Object.entries(savedArgs).filter(([key]) =>
+      Object.hasOwn(story.argTypes || {}, key) && !parseArrayConditionMirror(key) && !key.startsWith('__caweb_')));
+    const response = await fetch(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(endpoint === '/__caweb/project-values' ? { target, values } : values) });
+    if (!(response.headers.get('content-type') || '').includes('application/json')) {
+      throw new Error('Saving project values requires the updated Storybook development server.');
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result?.error || `Request failed (${response.status}).`);
+    const generic = endpoint === '/__caweb/project-values';
+    const persisted = generic ? result?.defaults : result;
+    if (generic && result?.ok !== true || !persisted || typeof persisted !== 'object' || Array.isArray(persisted) ||
+        Object.entries(values).some(([key, value]) => JSON.stringify(persisted[key]) !== JSON.stringify(value))) {
+      throw new Error('The server did not return the saved project values.');
+    }
+    await api.updateStory(story.id, { initialArgs: savedArgs });
+    onSaved?.(savedArgs);
+    return result;
+  }
   const clearedColors = Object.fromEntries(Object.entries(story.initialArgs || {}).filter(([key, value]) => {
     const control = story.argTypes?.[key]?.control;
     const type = typeof control === 'string' ? control : control?.type;
@@ -23,7 +53,10 @@ export async function saveControlsStory(api, saveStory) {
       throw error;
     }
   }
-  return saveStory();
+  const savedArgs = { ...story.args };
+  const result = await saveStory();
+  onSaved?.(savedArgs);
+  return result;
 }
 
 /** Merge generated arg types with user settings while keeping the control editable. */
@@ -48,7 +81,7 @@ function normalizedArgType(key, argType, original = {}) {
 
 /** Apply a temporary attribute definition and its default to a Storybook story. */
 export function updateControlsPreview({
-  api, storyId, owner, attributes, defaults, selectedKey, payload, previewDefault,
+  api, storyId, owner, attributes, defaults, selectedKey, payload, previewDefault, projectAttributes,
 }) {
   const story = api.getCurrentStoryData();
   if (!story || story.type !== 'story' || story.id !== storyId || story.refId) {
@@ -82,8 +115,8 @@ export function updateControlsPreview({
   if (selectedKey && selectedKey !== key) delete draftAttributes[selectedKey];
   draftAttributes[key] = definition;
   const draftDefaults = { ...defaults, [key]: defaultValue };
-  const originalTypes = buildArgTypes(attributes, defaults);
-  const draftTypes = buildArgTypes(draftAttributes, draftDefaults);
+  const originalTypes = buildArgTypes(attributes, defaults, projectAttributes);
+  const draftTypes = buildArgTypes(draftAttributes, draftDefaults, projectAttributes);
   const argTypes = { ...preview.argTypes };
 
   if (selectedKey && selectedKey !== key) delete argTypes[selectedKey];
@@ -133,11 +166,10 @@ export function updateControlsPreview({
   }
   for (const [name] of Object.entries(draftTypes)) {
     if (!hasOwn(draftAttributes, name)) {
-      const match = name.match(/^__(.+)_includes_(.+)$/);
-      if (!match) continue;
-      const value = hasOwn(updates, match[1]) ? updates[match[1]] : args[match[1]];
-      const included = Array.isArray(value) && value.some((item) =>
-        typeof item === 'string' ? item === match[2] : item?.platform === match[2]);
+      const rule = parseArrayConditionMirror(name);
+      if (!rule) continue;
+      const value = hasOwn(updates, rule.arg) ? updates[rule.arg] : args[rule.arg];
+      const included = matchesArrayControlCondition(rule, value);
       if (args[name] !== included) {
         remember(name);
         updates[name] = included;
@@ -149,6 +181,7 @@ export function updateControlsPreview({
   preview.lastOwner = owner;
 
   preview.currentArgTypes = applyPriorityOrder(argTypes).argTypes;
+  preview.currentAttributes = draftAttributes;
   const result = api.updateStory(storyId, { argTypes: preview.currentArgTypes });
   sendControlsPreview(api, storyId, owner);
   if (Object.keys(updates).length) api.updateStoryArgs(story, updates);
@@ -187,7 +220,7 @@ export function sendControlsPreview(api, storyId, owner) {
       validation: argType.validation,
       table: { disable: argType.table?.disable },
     }]));
-  api.emit(CONTROLS_PREVIEW_EVENT, { storyId, argTypes });
+  api.emit(CONTROLS_PREVIEW_EVENT, { storyId, argTypes, attributes: preview.currentAttributes });
 }
 
 /** Refresh the saved arg types used as the baseline for a draft preview. */

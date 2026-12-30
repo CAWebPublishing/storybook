@@ -20,6 +20,81 @@ npm install --save-dev @caweb/storybook vite \
 
 React/ReactDOM must also be installed by the consuming project.
 
+## Project attribute bindings
+
+The optional root `attributes.json` contains project values. Use
+`{{project.logo}}` in interpolated Element Builder text, HTML attributes,
+classnames, IDs, and styles, or in Attribute Builder classnames, IDs, and styles.
+For example, `{ "logo": "./logo.png", "google": { "search": "id" } }`
+supplies `{{project.logo}}` and `{{project.google.search}}`. Nested project
+paths are available in builder selectors, visibility and binding rules; arrays
+can also be selected as repeat sources. Array items use `item` bindings.
+Existing `{{logo}}` bindings still use component Controls. Interpolated project
+values must be strings, numbers, booleans, or null; unknown paths and other
+interpolated value types are reported as errors.
+
+Builder previews read current project values when the directory is loaded or
+refreshed. Saving elements preserves the templates in `elements.json` and embeds
+the current project values in generated HTML and JSX. Save again after changing a
+project value; Divi exports compiled from generated JSX use the values embedded
+in that JSX. The HTML-to-PHP renderer also accepts project bindings in raw
+templates. Quote HTML attribute values containing bindings.
+
+The development middleware sends the project map to builder panels, and values
+used in generated output are public. Do not put secrets in `attributes.json`.
+Builder endpoints require the development middleware and are not available in a
+static Storybook build.
+
+## Explicit attribute targets
+
+Declare `parameters.caweb.attributeTarget` in story metadata:
+
+```js
+parameters: {
+  caweb: {
+    attributeTarget: { scope: 'project', namespace: 'navigation' },
+  },
+}
+```
+
+Project definitions live in
+`storybook-pages/settings/<namespace>/attributes.json`; values live under
+`<namespace>` in root `attributes.json`. Attribute Builder reuses its editors,
+validation, CRUD, ordering, and Undo Delete without generating component files.
+Controls saves go to `/__caweb/project-values` rather than rewriting the story.
+An optional local `parameters.caweb.projectValuesEndpoint` selects a dedicated
+CAWeb value-save API with additional domain validation; it receives the field
+values directly. Generic saves validate field types and declared choices.
+All project writes require same-origin JSON requests.
+Array/object attributes can declare nested `fields`. Attribute Builder reuses
+its field editors for these definitions; nested `defaultValue` entries are
+new-item templates, not existing instance values. An array field can set
+`recursive: true` to reuse its enclosing fields. Project saves validate nested
+types, required fields, and choices.
+
+Component stories can declare
+`{ scope: 'component', componentDir: 'src/components/card' }`. Existing stories
+without a target keep directory inference. Element and SCSS Builder honor an
+explicit component directory but do not mount their editors for project targets.
+Project targets also disable component-root attrs and component schema
+regeneration. Editor instances, events, and deletion history stay isolated by
+scope and namespace. Targets select editing storage; `project.*` bindings still
+select read-only project values independently.
+Targets do not select a renderer: generated project-targeted component stories
+still render their component unless the story explicitly supplies an editor.
+
+Import `createFriendlyEditor` from `@caweb/storybook/components/FriendlyEditor`
+and set `render: createFriendlyEditor({ attributes, defaults, project, icons })`.
+Declare `parameters.caweb.friendlyEditor: true` alongside the explicit target.
+The editor shares args with Controls, previews full draft/saved metadata, and
+uses the native Controls save handler. Component saves persist story overrides;
+project saves use their configured CAWeb endpoint. `icons` is an optional
+catalog from `selectionIcons`; without it, icon names remain editable as text.
+The CAWeb Controls panel wrapper must be enabled for the Save action.
+
+Rebuild this package and restart Storybook to load changed manager bundles and
+middleware.
+
 ## Generic Icon Picker
 
 Import `IconPicker` from `@caweb/storybook/components/IconPicker`. This controlled
@@ -177,11 +252,13 @@ by the root config's location.
 | `roots` | `['src/components', 'src/semantics']` |
 | `storyRoots` | `['src', 'storybook-pages']` |
 | `entry` | `<srcDir>/styles/index.scss` |
+| `scssPreviewRoots` | Project-relative directories containing allowed alternate SCSS preview entries; default `[]`. |
 | `schemaPath` | `schemas/attributes.schema.json` |
 | `loadPaths` | Additional project-relative Sass search paths. |
 | `builders` | `{ attributes: true, elements: true, scss: true, split: true }` |
 | `defaultDirs` | Optional manager defaults such as `{ attributes: 'src/components/example', scss: 'src/components/example' }`. |
 | `docs` | `true`; set to `false` to omit the docs addon. |
+| `divi` | `false`; set to `true` to enable Divi metadata editing, validation, and export. |
 | `iconSelection` | Optional local path to the shared IcoMoon `selection.json`. |
 
 `caweb.iconSelection` is the optional local file path of the shared IcoMoon
@@ -195,6 +272,38 @@ be used as the consumer root. Disable `scss` when a project does not use the
 configured main Sass entry. Customize the consumer's Vite setup with the
 `main.viteFinal` hook; `caweb.compiler` from the former Webpack integration is
 no longer supported.
+
+### Divi addon
+
+Opt in from the consumer's `storybook.config.js`:
+
+```js
+export default { caweb: { divi: true } };
+```
+
+With the addon enabled, Attribute Builder exposes Divi mappings and the root
+Divi 4 shortcode, and schema generation validates those fields. With it disabled,
+the fields are hidden and existing Divi metadata is preserved without validation.
+The schema CLI reads this setting from the project root (or `--root-dir`).
+
+Run the package exporter from the consumer project root:
+
+```bash
+npx caweb-divi src/components ../divi-plugin/src/modules caweb
+# Export one component, or add --clean to remove previously generated modules.
+npx caweb-divi src/components/card ../divi-plugin/src/modules caweb
+```
+
+The namespace defaults to `caweb`. The exporter requires the addon to be enabled,
+uses the consumer's `srcDir` for shared styles, and preserves customized output.
+It writes the Divi module files and related generated project files; review them
+before deploying. Existing generated-file markers remain compatible with earlier
+exports.
+
+The JSX exporter supports default-imported local components within configured
+component roots, including repeated and nested references. Imported components
+must use supported JSX and cannot receive JSX children. Re-export after a
+referenced component changes; unsupported or circular imports fail the export.
 
 ## Preview and utility exports
 
@@ -236,9 +345,10 @@ import HtmlInclude from '@caweb/storybook/components/HtmlInclude';
 <HtmlInclude html={headerHtml} as="header" className="global-header" />
 ```
 
-It accepts `html`, `as` (default `'div'`), and `className`. Other props are not
-forwarded. It does not sanitize HTML: use only trusted, repository-controlled
-markup, never unsanitized user input. Project HTML partials stay in the consumer.
+It accepts `html`, `as` (default `'div'`), `className`, and `style`, and forwards
+`ref` to the wrapper element. Other props are not forwarded. It does not sanitize
+HTML: use only trusted, repository-controlled markup, never unsanitized user
+input. Project HTML partials stay in the consumer.
 
 ## Schemas
 

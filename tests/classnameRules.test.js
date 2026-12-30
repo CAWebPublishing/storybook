@@ -6,12 +6,17 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { collectClassnameExpressions, evaluateClassnames, matchesCondition, validateClassnames } from '../src/utils/classnameRules.js';
+import { conditionExpression, matchesVisibility, renameConditionAttribute, validateConditions, visibilityExpression } from '../src/utils/conditions.js';
+import { validateVisibilityRule } from '../src/utils/classnameRules.js';
 import { renderElementsToJsx, renderNodeToHtml, validateNode } from '../src/utils/elementsApi.js';
 import { getClassRuleOperator, setClassRuleOperator, interpolateWithArgs, interpolatedTextExpression, previewableElements, previewHtml, previewJsx, resolveLiveHtmlAttrs } from '../src/addons/element-builder/treeModel.js';
-import { reactStyleObject, styleObjectExpression, validateStyle } from '../src/utils/interpolation.js';
+import { projectAttribute, reactStyleObject, styleObjectExpression, validateStyle } from '../src/utils/interpolation.js';
 import { withInnerText } from '../src/utils/elementContent.js';
+import { itemContent, itemField, repeatItems, repeatProjectItems, scopedValue } from '../src/utils/itemBindings.js';
+import { nestedProjectValues, nestedProps } from '../src/utils/nestedComponents.js';
 import { LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
 import { getMetadataBindingKey, resolveTagName, sanitizeNodesForSave, validateBindings } from '@caweb/storybook/addons/element-builder/enforcement.js';
+import { defaultDecorateStory } from 'storybook/internal/preview-api';
 
 const layoutRules = [
   { notWhen: 'custom', template: 'card-{{value}}' },
@@ -23,18 +28,241 @@ const attributes = {
   layout: { attrs: { classnames: layoutRules } },
 };
 
+test('AND/OR classes and visibility agree across evaluators, previews, and generated JSX', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const renderLive = await loadLiveRenderer();
+  const definitions = Object.fromEntries(['items', 'layout', 'tone'].map((key) =>
+    [key, { label: key, description: key, type: key === 'items' ? 'array' : 'string' }]));
+  const conditions = [{ attr: 'items', isNotEmpty: true }, { attr: 'layout', notWhen: 'custom' }];
+  for (const group of ['all', 'any']) {
+    const visibility = { [group]: conditions };
+    const rule = { attr: 'tone', ...visibility, class: 'variant-{{value}}' };
+    const node = { tag: 'div', attrs: { classnames: [rule] }, visibility, children: [] };
+    assert.equal(validateNode(node, 'root', Object.keys(definitions)), null);
+    const expressions = collectClassnameExpressions([rule]);
+    const classes = Function('values', `return [${expressions.join(',')}].filter(Boolean);`);
+    const predicate = Function('values', `return ${conditionExpression(visibility)};`);
+    const components = [];
+    for (const jsx of [previewJsx('example', [node], definitions), renderElementsToJsx('example', [node], definitions)]) {
+      const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+      const { code } = await transformAsync(source, {
+        babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+      });
+      components.push(Function('React', 'defaultAttributes', `${code}; return Example;`)(React, {}));
+    }
+    for (const [values, all, any] of [
+      [{ items: [false], layout: 'wide', tone: 'blue' }, true, true],
+      [{ items: [], layout: 'wide', tone: 'blue' }, false, true],
+      [{ items: [false], layout: 'custom', tone: 'blue' }, false, true],
+      [{ items: [], layout: 'custom', tone: 'blue' }, false, false],
+      [{ items: 'text', layout: 'custom', tone: 'blue' }, false, false],
+      [{ items: null, layout: null }, false, false],
+      [{}, false, false],
+    ]) {
+      const matches = group === 'all' ? all : any;
+      const expected = matches ? ['variant-blue'] : [];
+      assert.equal(matchesVisibility(visibility, values), matches);
+      assert.equal(predicate(values), matches);
+      assert.deepEqual(evaluateClassnames([rule], values), expected);
+      assert.deepEqual(classes(values), expected);
+      const markup = matches ? '<div class="variant-blue"></div>' : '';
+      assert.equal(previewHtml([node], values, 0, definitions).trim(), markup);
+      assert.equal(renderToStaticMarkup(renderLive(node, definitions, values, 'root', true)), markup);
+      for (const Component of components) {
+        assert.equal(renderToStaticMarkup(React.createElement(Component, values)), markup);
+      }
+    }
+    assert.equal(renderNodeToHtml(node, 0, definitions), '<div></div>');
+    assert.deepEqual(evaluateClassnames([{ [group]: conditions, class: 'variant-{{value}}' }],
+      { items: [false], layout: 'wide', tone: 'green' }, 'tone'), ['variant-green']);
+  }
+});
+
+test('groups preserve typed values, project/component collisions, and repeated item references', () => {
+  const project = { enabled: true };
+  const rule = { all: [
+    { attr: 'project.enabled', source: 'project', when: true },
+    { attr: 'project.enabled', when: false },
+    { attr: 'item.tags', includes: 0 },
+    { attr: 'item.tags', includes: false },
+  ] };
+  const predicate = Function('values', `return ${visibilityExpression(rule, project)};`);
+  for (const [values, expected] of [
+    [{ 'project.enabled': false, item: { tags: [0, false] } }, true],
+    [{ 'project.enabled': true, item: { tags: [0, false] } }, false],
+    [{ 'project.enabled': false, item: { tags: ['0', 'false'] } }, false],
+    [{ 'project.enabled': false, item: {} }, false],
+  ]) {
+    assert.equal(matchesVisibility(rule, values, project), expected);
+    assert.equal(predicate(values), expected);
+  }
+  assert.equal(validateVisibilityRule(rule, ['project.enabled', 'item.tags'], project), null);
+  const classRule = { attr: 'project.enabled', source: 'project',
+    all: [rule.all[1]], class: 'flag-{{value}}' };
+  const classExpression = Function('values', `return ${collectClassnameExpressions([classRule], null, { project })[0]};`);
+  assert.deepEqual(evaluateClassnames([classRule], { 'project.enabled': false }, null, { project }), ['flag-true']);
+  assert.equal(classExpression({ 'project.enabled': false }), 'flag-true');
+  assert.equal(classExpression({ 'project.enabled': true }), '');
+  assert.deepEqual(renameConditionAttribute(rule, 'project.enabled', 'renamed').all, [
+    rule.all[0], { attr: 'renamed', when: false }, ...rule.all.slice(2),
+  ]);
+  const projectOnly = { any: [{ attr: 'project.enabled', source: 'project', when: false }] };
+  assert.equal(renderNodeToHtml({ tag: 'div', visibility: projectOnly }, 0, {}, project), '');
+  assert.equal(visibilityExpression(projectOnly, project), '((false))');
+});
+
+test('malformed groups are rejected and removed from previews', () => {
+  for (const group of [
+    { all: [] }, { any: 'invalid' },
+    { all: [{ attr: 'items', isEmpty: true }], any: [{ attr: 'items', isNotEmpty: true }] },
+    { all: [{ attr: 'items', isEmpty: true }], when: true },
+    { all: [{ isEmpty: true }] },
+    { all: [{ attr: 'items', all: [{ attr: 'items', isEmpty: true }] }] },
+    { any: [{ attr: 'items', includes: NaN }] },
+    { all: [{ attr: 'items', source: 'project', isEmpty: true }] },
+  ]) {
+    assert.ok(validateConditions(group, 'rule'));
+    const node = { tag: 'div', visibility: group, attrs: { classnames: [{ ...group, class: 'matched' }] } };
+    assert.ok(validateNode(node, 'root', ['items']));
+    const [preview] = previewableElements([node], ['items']);
+    assert.equal(preview.visibility, undefined);
+    assert.deepEqual(preview.attrs.classnames, []);
+  }
+  assert.equal(matchesVisibility({ all: [] }), false);
+  assert.equal(conditionExpression({ any: [] }), 'false');
+  assert.match(validateVisibilityRule({ all: [{ attr: 'missing', when: false }] }, ['items']), /Unknown/);
+});
+
+test('AND/OR styles and extra HTML attributes match across live, HTML, and generated JSX', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const renderLive = await loadLiveRenderer();
+  const definitions = Object.fromEntries(['items', 'layout', 'tone'].map((key) =>
+    [key, { label: key, description: key, type: key === 'items' ? 'array' : 'string' }]));
+  const conditions = [{ attr: 'items', isNotEmpty: true }, { attr: 'layout', notWhen: 'custom' }];
+  for (const group of ['all', 'any']) {
+    const condition = { [group]: conditions };
+    const node = { tag: 'div', attrs: { style: { color: { ...condition, value: '{{tone}}' } } },
+      htmlAttrs: { title: { ...condition, value: '{{tone}}' }, hidden: { ...condition, value: true } }, children: [] };
+    assert.equal(validateNode(node, 'root', definitions), null);
+    const components = [];
+    for (const jsx of [previewJsx('example', [node], definitions), renderElementsToJsx('example', [node], definitions)]) {
+      const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+      const { code } = await transformAsync(source, {
+        babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+      });
+      components.push(Function('React', 'defaultAttributes', `${code}; return Example;`)(React, {}));
+    }
+    for (const [items, layout, all, any] of [
+      [[false], 'wide', true, true], [[], 'wide', false, true],
+      [[false], 'custom', false, true], [[], 'custom', false, false],
+      ['not an array', 'custom', false, false], [null, null, false, false],
+    ]) {
+      const args = { items, layout, tone: 'blue' };
+      const matched = group === 'all' ? all : any;
+      assert.deepEqual(reactStyleObject(node.attrs.style, args), matched ? { color: 'blue' } : {});
+      assert.deepEqual(resolveLiveHtmlAttrs(node.htmlAttrs, args), matched ? { title: 'blue', hidden: true } : {});
+      for (const markup of [
+        previewHtml([node], args, 0, definitions),
+        renderToStaticMarkup(renderLive(node, definitions, args)),
+        ...components.map((Component) => renderToStaticMarkup(React.createElement(Component, args))),
+      ]) {
+        assert.equal(/color:\s*blue/.test(markup), matched, markup);
+        assert.equal(markup.includes('title="blue"'), matched, markup);
+        assert.equal(/\shidden(?:[=\s>])/.test(markup), matched, markup);
+      }
+    }
+    assert.equal(renderNodeToHtml(node, 0, definitions), '<div></div>');
+  }
+});
+
+test('style and HTML groups validate mixed project/item bindings and reject malformed rows', () => {
+  const project = { enabled: true };
+  const group = { all: [
+    { attr: 'project.enabled', source: 'project', when: true },
+    { attr: 'project.enabled', when: false }, { attr: 'item.tags', includes: 0 },
+  ], value: 'matched' };
+  const node = { tag: 'a', repeat: 'items', attrs: { style: { color: group } }, htmlAttrs: { title: group }, children: [] };
+  assert.equal(validateNode(node, 'root', ['items', 'project.enabled'], undefined, false, project), null);
+  for (const [tags, expected] of [[[0], true], [['0'], false], [[], false]]) {
+    const args = { 'project.enabled': false, item: { tags } };
+    assert.deepEqual(reactStyleObject(node.attrs.style, args, project), expected ? { color: 'matched' } : {});
+    assert.deepEqual(resolveLiveHtmlAttrs(node.htmlAttrs, args, project), expected ? { title: 'matched' } : {});
+    assert.deepEqual(Function('values', `return ${styleObjectExpression(node.attrs.style, project)};`)(args),
+      expected ? { color: 'matched' } : {});
+  }
+  const projectOnly = { any: [{ attr: 'project.enabled', source: 'project', when: true }], value: 'red' };
+  assert.equal(renderNodeToHtml({ tag: 'div', attrs: { style: { color: projectOnly } },
+    htmlAttrs: { title: projectOnly } }, 0, {}, project), '<div style="color: red" title="red"></div>');
+  for (const invalid of [
+    { all: [], value: 'red' }, { any: 'invalid', value: 'red' },
+    { all: [{ attr: 'missing', when: true }], value: 'red' },
+    { all: group.all, any: group.all, value: 'red' },
+    { attr: 'project.enabled', all: group.all, value: 'red' },
+    { all: [{ all: group.all }], value: 'red' },
+    { all: [{ attr: 'project.missing', source: 'project', when: true }], value: 'red' },
+  ]) {
+    const invalidNode = { tag: 'div', attrs: { style: { color: invalid } }, htmlAttrs: { title: invalid } };
+    assert.ok(validateStyle(invalidNode.attrs.style, ['project.enabled'], project));
+    assert.ok(validateNode(invalidNode, 'root', ['project.enabled'], undefined, false, project));
+    const [preview] = previewableElements([invalidNode], ['project.enabled'], undefined, false, project);
+    assert.deepEqual(preview.attrs.style, {});
+    assert.deepEqual(preview.htmlAttrs, {});
+  }
+});
+
 /** Compile the preview module and return its renderer with test dependencies injected. */
-async function loadLiveRenderer() {
+async function loadLiveRenderer(ProjectChild) {
   const { transformAsync } = await import('@babel/core');
   const React = await import('react');
   const source = fs.readFileSync(new URL('../src/addons/element-builder/livePreviewDecorator.jsx', import.meta.url), 'utf8')
-    .replace(/^import .*;\n/gm, '').replace(/^export \{.*\} from .*;\n/gm, '').replace(/^export /gm, '');
+    .replace(/^import .*;\n/gm, '').replace(/^export \{.*\} from .*;\n/gm, '').replace(/^export /gm, '')
+    .replace('const Component = nestedModule(ref.moduleUrl);', 'const Component = ProjectChild || nestedModule(ref.moduleUrl);');
   const { code } = await transformAsync(source, {
     babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
   });
-  return Function('React', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey', 'reactStyleObject', 'withInnerText',
-    `${code}; return renderLiveNode;`)(React, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, reactStyleObject, withInnerText);
+  return Function('React', 'evaluateClassnames', 'matchesVisibility', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey', 'projectAttribute', 'reactStyleObject', 'withInnerText', 'itemContent', 'itemField', 'repeatItems', 'repeatProjectItems', 'scopedValue', 'nestedProps', 'nestedProjectValues', 'ProjectChild',
+    `${code}; return renderLiveNode;`)(React, evaluateClassnames, matchesVisibility, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, projectAttribute, reactStyleObject, withInnerText, itemContent, itemField, repeatItems, repeatProjectItems, scopedValue, nestedProps, nestedProjectValues, ProjectChild);
 }
+
+test('live preview passes project values to repeats and nested components independently of Controls', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const renderLive = await loadLiveRenderer((props) => React.createElement('span', null, props.title));
+  const repeat = { tag: 'b', repeat: 'project.items', repeatSource: 'project', bind: 'item.label' };
+  const nested = { id: 'one', tag: 'div', component: 'child', bindings: {
+    title: { source: 'project', attr: 'project.title' },
+  } };
+  const project = { items: [{ label: 'Project item' }], title: 'Project title' };
+  const values = { 'project.items': [{ label: 'Wrong' }], 'project.title': 'Wrong' };
+  assert.match(renderToStaticMarkup(renderLive(repeat, {}, values, 'root', false, project)), /Project item/);
+  assert.match(renderToStaticMarkup(renderLive(nested, {}, values, 'root', false, project, [{ id: 'one', moduleUrl: '/child' }])),
+    /Project title/);
+});
+
+test('form and input tags render in live and generated element output', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const node = {
+    tag: 'form', htmlAttrs: { action: '/search', method: 'get' },
+    children: [{ tag: 'input', htmlAttrs: { type: 'search', name: 'q' }, children: [] }],
+  };
+  assert.equal(validateNode(node), null);
+  for (const html of [previewHtml([node]), renderNodeToHtml(node),
+    renderToStaticMarkup((await loadLiveRenderer())(node))]) {
+    assert.match(html, /<form[^>]*action="\/search"[^>]*>/);
+    assert.match(html, /<input[^>]*type="search"[^>]*name="q"/);
+    assert.doesNotMatch(html, /<\/input>/);
+    assert.match(html, /<\/form>/);
+  }
+  for (const jsx of [previewJsx('example', [node]), renderElementsToJsx('example', [node])]) {
+    assert.match(jsx, /<form/);
+    assert.match(jsx, /<input[^>]*\/>/);
+    assert.match(jsx, /<\/form>/);
+  }
+});
 
 test('inner-text position is consistent in saved HTML, live preview, and generated JSX', async () => {
   const React = await import('react');
@@ -69,6 +297,23 @@ test('inner-text position is consistent in saved HTML, live preview, and generat
   for (const textPosition of [-1, 0.5, 3, '1']) {
     assert.match(validateNode({ tag: 'div', textPosition, children: [{ tag: 'span' }, { tag: 'b' }] }), /textPosition/);
   }
+});
+
+test('live element drafts resolve project bindings independently of Controls', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const renderLive = await loadLiveRenderer();
+  const node = {
+    tag: 'div', attrs: { id: '{{logo}}-{{project.logo}}', style: { opacity: '{{project.opacity}}' } },
+    htmlAttrs: { title: '{{project.logo}}', hidden: '{{project.hidden}}' },
+    text: '{{project.logo}}', children: [],
+  };
+  const html = renderToStaticMarkup(renderLive(node, {}, { logo: 'component' }, 'root', true,
+    { logo: 'project', opacity: 0, hidden: false }));
+  assert.match(html, /id="component-project"/);
+  assert.match(html, /opacity:0/);
+  assert.match(html, /title="project"/);
+  assert.doesNotMatch(html, / hidden/);
+  assert.match(html, />project<\/div>/);
 });
 
 test('Element Builder enforces compatible content, tag, and known binding keys', () => {
@@ -370,6 +615,66 @@ test('class operator selection preserves values and existing combined rules', ()
     { attr: 'enabled', notWhen: false, class: 'hidden' }
   );
   assert.deepEqual(rule, { attr: 'count', when: 0, notWhen: 1, class: 'match' });
+  const arrayRule = { attr: 'choices', includes: false, class: 'selected' };
+  for (const operator of ['isEmpty', 'isNotEmpty']) {
+    const next = setClassRuleOperator(arrayRule, operator);
+    assert.deepEqual(next, { attr: 'choices', [operator]: true, class: 'selected' });
+    assert.equal(getClassRuleOperator(next), operator);
+    assert.deepEqual(setClassRuleOperator(next, 'includes'), { attr: 'choices', includes: '', class: 'selected' });
+  }
+  assert.deepEqual(setClassRuleOperator(arrayRule, 'when'), { attr: 'choices', when: false, class: 'selected' });
+});
+
+test('array class, style, and HTML attribute conditions agree across previews and generated JSX', async () => {
+  const { transformAsync } = await import('@babel/core');
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const renderLive = await loadLiveRenderer();
+  const definitions = { choices: { type: 'array' } };
+  for (const [condition, cases] of [
+    [{ isEmpty: true }, [[[], true], [['x'], false], [null, false], ['', false]]],
+    [{ isNotEmpty: true }, [[[], false], [[{}], true], [undefined, false]]],
+    [{ includes: 0 }, [[[0], true], [['0'], false], [[false], false]]],
+    [{ includes: false }, [[[false], true], [[0], false]]],
+    [{ includes: '' }, [[[''], true], [[], false]]],
+  ]) {
+    const rule = { attr: 'choices', ...condition };
+    const node = { tag: 'div', text: 'Content', attrs: {
+      classnames: [{ ...rule, class: 'matched' }],
+      style: { color: { ...rule, value: 'red' } },
+    }, htmlAttrs: { title: { ...rule, value: 'matched' } }, children: [] };
+    assert.equal(validateNode(node, 'root', definitions), null);
+    const components = [];
+    for (const jsx of [previewJsx('example', [node], definitions), renderElementsToJsx('example', [node], definitions)]) {
+      const source = jsx.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+      const { code } = await transformAsync(source, {
+        babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+      });
+      components.push(Function('React', 'defaultAttributes', `${code}\nreturn Example;`)(React, {}));
+    }
+    for (const [choices, expected] of cases) {
+      const args = { choices };
+      for (const html of [previewHtml([node], args), renderToStaticMarkup(renderLive(node, definitions, args)),
+        ...components.map((Component) => renderToStaticMarkup(React.createElement(Component, args)))]) {
+        assert.equal(html.includes('class="matched"'), expected, html);
+        assert.equal(/color:\s*red/.test(html), expected, html);
+        assert.equal(html.includes('title="matched"'), expected, html);
+      }
+    }
+    const projectRule = { ...rule, attr: 'project.choices', source: 'project', class: 'matched' };
+    assert.deepEqual(evaluateClassnames([projectRule], {}, null, { project: { choices: cases[0][0] } }),
+      cases[0][1] ? ['matched'] : []);
+  }
+  for (const condition of [
+    { isEmpty: false }, { isNotEmpty: false }, { isEmpty: true, includes: '' },
+    { includes: false, when: false }, { includes: {} }, { includes: NaN },
+  ]) {
+    const rule = { attr: 'choices', ...condition };
+    assert.ok(validateClassnames([{ ...rule, class: 'matched' }], { root: true }));
+    assert.ok(validateStyle({ color: { ...rule, value: 'red' } }));
+    assert.match(validateNode({ tag: 'div', htmlAttrs: { title: { ...rule, value: 'matched' } } },
+      'root', definitions), /attribute|condition/);
+  }
 });
 
 test('element output omits binding markers while keeping content and tag bindings', () => {
@@ -514,6 +819,121 @@ test('element visibility validates rules and omits unmatched subtrees from HTML 
   }
 });
 
+test('project visibility matches in live, HTML, and generated JSX previews', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { transformAsync } = await import('@babel/core');
+  const renderLive = await loadLiveRenderer();
+  const args = { 'project.flag': 'conflicting Control' };
+  const cases = [
+    [{ attr: 'project.flag', source: 'project', when: false }, false, true],
+    [{ attr: 'project.flag', source: 'project', when: false }, 0, false],
+    [{ attr: 'project.flag', source: 'project', notWhen: 'other' }, null, false],
+    [{ attr: 'project.flag', source: 'project', isEmpty: true }, [], true],
+    [{ attr: 'project.flag', source: 'project', isNotEmpty: true }, [0], true],
+    [{ attr: 'project.flag', source: 'project', includes: 0 }, ['0'], false],
+    [{ attr: 'project.flag', source: 'project', includes: 0 }, [0], true],
+  ];
+  for (const [visibility, value, expected] of cases) {
+    const node = { tag: 'div', text: 'Visible', visibility, children: [] };
+    const project = { flag: value };
+    assert.equal(validateNode(node, 'root', {}, args, false, project), null);
+    assert.deepEqual(previewableElements([node], {}, args, false, project)[0].visibility, visibility);
+    assert.equal(previewHtml([node], args, 0, {}, true, project).includes('Visible'), expected);
+    assert.equal(renderNodeToHtml(node, 0, {}, project).includes('Visible'), expected);
+    assert.equal(renderToStaticMarkup(renderLive(node, {}, args, 'root', true, project)).includes('Visible'), expected);
+    for (const source of [previewJsx('example', [node], {}, args, project), renderElementsToJsx('example', [node], {}, project)]) {
+      const code = source.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+      const result = await transformAsync(code, {
+        babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+      });
+      const Component = Function('React', 'defaultAttributes', `${result.code}\nreturn Example;`)(React, {});
+      assert.equal(renderToStaticMarkup(React.createElement(Component, args)).includes('Visible'), expected);
+    }
+  }
+  const missing = { tag: 'div', visibility: { attr: 'project.missing', source: 'project', when: true }, children: [] };
+  assert.match(validateNode(missing, 'root', {}, args, false, {}), /Unknown visibility attribute/);
+  assert.equal(previewableElements([missing], {}, args, false, {})[0].visibility, undefined);
+  assert.throws(() => previewHtml([missing], args), /Unknown project attribute/);
+  const component = { tag: 'div', text: 'Component', visibility: { attr: 'project.flag', when: 'control' } };
+  const values = { 'project.flag': 'control' };
+  assert.equal(validateNode(component, 'root', { 'project.flag': {} }, values, false, { flag: 'other' }), null);
+  assert.match(previewHtml([component], values, 0, {}, true, { flag: 'other' }), /Component/);
+  assert.match(renderToStaticMarkup(renderLive(component, {}, values, 'root', true, { flag: 'other' })), /Component/);
+  const projectRule = { ...component, visibility: { ...component.visibility, source: 'project' } };
+  assert.match(validateNode(projectRule, 'root', { 'project.flag': {} }, values, false, {}), /Unknown visibility attribute/);
+  assert.doesNotMatch(previewJsx('example', [projectRule], {}, values, { flag: 'control' }), /Live Controls args/);
+});
+
+test('live preview uses project content and tag bindings instead of similarly named Controls', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const renderLive = await loadLiveRenderer();
+  const node = {
+    tag: 'div', tagBind: 'project.heading', tagBindSource: 'project',
+    bind: 'project.title', bindSource: 'project', text: 'Fallback', children: [],
+  };
+  assert.equal(renderToStaticMarkup(renderLive(node, {}, {
+    'project.heading': 'h3', 'project.title': 'Control',
+  }, 'root', true, { heading: 'h2', title: 'Project' })), '<h2>Project</h2>');
+});
+
+test('array visibility matches typed members and empty arrays across previews and generated JSX', async () => {
+  const { transformAsync } = await import('@babel/core');
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const renderLive = await loadLiveRenderer();
+  const definitions = { choices: { type: 'array' } };
+  const cases = [
+    { rule: { attr: 'choices', isEmpty: true }, values: [
+      [[], true], [[''], false], [null, false], ['not an array', false], [undefined, false],
+    ] },
+    { rule: { attr: 'choices', isNotEmpty: true }, values: [
+      [[], false], [[''], true], [[{}], true], [null, false], ['not an array', false], [undefined, false],
+    ] },
+    { rule: { attr: 'choices', includes: 0 }, values: [
+      [[0], true], [['0'], false], [[false], false], [[], false], [null, false], ['0', false],
+    ] },
+    { rule: { attr: 'choices', includes: false }, values: [
+      [[false], true], [[0], false], [[{ value: false }], false],
+    ] },
+  ];
+  for (const { rule, values } of cases) {
+    const node = { tag: 'div', text: 'Visible', visibility: rule, children: [] };
+    assert.equal(validateNode(node, 'root', definitions), null);
+    const components = [];
+    for (const source of [previewJsx('example', [node], definitions), renderElementsToJsx('example', [node], definitions)]) {
+      const stripped = source.replace(/^import .*;\n/gm, '').replace('export default function', 'function');
+      const result = await transformAsync(stripped, {
+        babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+      });
+      components.push(Function('React', 'defaultAttributes', `${result.code}\nreturn Example;`)(React, {}));
+    }
+    for (const [value, expected] of values) {
+      const args = { choices: value };
+      assert.equal(matchesCondition(rule, args), expected);
+      assert.equal(previewHtml([node], args).includes('Visible'), expected);
+      assert.equal(renderToStaticMarkup(renderLive(node, definitions, args)).includes('Visible'), expected);
+      for (const Component of components) {
+        assert.equal(renderToStaticMarkup(React.createElement(Component, args)).includes('Visible'), expected);
+      }
+    }
+  }
+  for (const visibility of [
+    { attr: 'choices', isEmpty: false },
+    { attr: 'choices', isNotEmpty: false },
+    { attr: 'choices', isEmpty: true, isNotEmpty: true },
+    { attr: 'choices', isNotEmpty: true, when: true },
+    { attr: 'choices', isEmpty: true, includes: 'x' },
+    { attr: 'choices', includes: 'x', when: true },
+    { attr: 'choices', includes: {} },
+    { attr: 'choices', includes: NaN },
+  ]) {
+    const node = { tag: 'div', visibility };
+    assert.match(validateNode(node, 'root', definitions), /visibility/i);
+    assert.equal(previewableElements([node], definitions)[0].visibility, undefined);
+  }
+});
+
 test('generated JSX evaluates root and nested element visibility', async () => {
   const { transformAsync } = await import('@babel/core');
   const React = await import('react');
@@ -581,18 +1001,23 @@ test('live preview requests the draft on iframe mount and renders its visibility
     });
   });
   const decorator = Function(
-    'React', 'addons', 'useEffect', 'useState', 'evaluateClassnames', 'matchesCondition', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey',
-    'LIVE_PREVIEW_EVENT', 'LIVE_PREVIEW_CLEAR_EVENT', 'LIVE_PREVIEW_READY_EVENT', 'reactStyleObject', 'withInnerText',
+    'React', 'addons', 'useEffect', 'useState', 'evaluateClassnames', 'matchesVisibility', 'interpolateWithArgs', 'resolveLiveHtmlAttrs', 'resolveTagName', 'getMetadataBindingKey', 'projectAttribute',
+    'LIVE_PREVIEW_EVENT', 'LIVE_PREVIEW_CLEAR_EVENT', 'LIVE_PREVIEW_READY_EVENT', 'reactStyleObject', 'withInnerText', 'itemContent', 'itemField', 'repeatItems', 'repeatProjectItems', 'scopedValue',
     `${result.code}\nreturn elementBuilderPreviewDecorator;`
-  )(React, { getChannel: () => channel }, useEffect, useState, evaluateClassnames, matchesCondition, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT, reactStyleObject, withInnerText);
+  )(React, { getChannel: () => channel }, useEffect, useState, evaluateClassnames, matchesVisibility, interpolateWithArgs, resolveLiveHtmlAttrs, resolveTagName, getMetadataBindingKey, projectAttribute, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT, reactStyleObject, withInnerText, itemContent, itemField, repeatItems, repeatProjectItems, scopedValue);
   const context = { id: 'example', args: {} };
-  /** Simulate a decorated story honoring Storybook's component context override. */
-  const Story = ({ component: Component = () => null }) => React.createElement(React.Fragment, null,
+  /** Wrap the story as a component-level decorator would. */
+  const wrapper = (Story) => React.createElement(React.Fragment, null,
     React.createElement('header', null, 'Page header'),
-    React.createElement(Component, context.args),
+    React.createElement(Story),
     React.createElement('footer', null, 'Page footer'));
+  const decorated = defaultDecorateStory(
+    (storyContext) => storyContext.originalStoryFn(storyContext.args, storyContext),
+    [wrapper, decorator]
+  );
   const render = () => {
-    const html = renderToStaticMarkup(decorator(Story, context));
+    const html = renderToStaticMarkup(decorated({ ...context,
+      originalStoryFn: () => React.createElement('p', null, 'Saved story') }));
     assert.ok(html.startsWith('<header>Page header</header>'));
     assert.ok(html.endsWith('<footer>Page footer</footer>'));
     return html.replace('<header>Page header</header>', '').replace('<footer>Page footer</footer>', '');
@@ -617,7 +1042,22 @@ test('live preview requests the draft on iframe mount and renders its visibility
   channel.emit(LIVE_PREVIEW_CLEAR_EVENT, { storyId: 'example', ownerId: 'other-builder' });
   assert.equal(render(), '<div class="name-Ada">Hello Ada<a href="/Ada" aria-label="New Ada">New element</a></div>');
   channel.emit(LIVE_PREVIEW_CLEAR_EVENT, { storyId: 'example', ownerId: 'editing-builder' });
+  assert.equal(render(), '<p>Saved story</p>');
+  channel.emit(LIVE_PREVIEW_EVENT, { storyId: 'example', elements: [] });
   assert.equal(render(), '');
+  channel.emit(LIVE_PREVIEW_EVENT, {
+    storyId: 'example',
+    elements: [{ tag: 'a', repeat: 'links', bind: 'item.label', htmlAttrs: {
+      href: '{{item.href}}', target: { attr: 'item.external', when: true, value: '_blank' },
+    }, children: [
+      { tag: 'span', text: ' external', visibility: { attr: 'item.external', when: true }, children: [] },
+    ] }],
+    args: { links: [
+      { label: 'Docs', href: '/docs', external: true },
+      { label: 'Contact', href: '/contact', external: false },
+    ] },
+  });
+  assert.equal(render(), '<a href="/docs" target="_blank">Docs<span> external</span></a><a href="/contact">Contact</a>');
   cleanup();
 });
 

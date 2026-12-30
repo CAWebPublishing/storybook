@@ -1,17 +1,23 @@
 // .storybook/utils/attributesApi.js
 import { randomUUID } from 'node:crypto';
+import { normalizeAttributeTarget, validateProjectValues } from './attributeTarget.js';
+import { validateAttributeFields } from './attributeFields.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readProjectAttributes } from './projectAttributes.js';
+import { findProjectValue } from './projectValues.js';
 import { validateClassnames } from './classnameRules.js';
+import { conditionGroup, conditionRules, renameConditionAttribute, validateConditionReference, validateConditions } from './conditions.js';
 import { validateStyle } from './interpolation.js';
 import { validateAttributeRequirements } from './attributeRequirements.js';
 import { prepareStoryAttributeCleanup } from './storyAttributeCleanup.js';
 import { prepareStoryDeprecation } from './storyDeprecation.js';
 import { resolveProjectOptions } from '../options.js';
 import { generateAttributesSchema } from '../schema/attributes.js';
+import { assertLocalComponentFiles, findNestedConsumers, componentNodes, isInsideComponentRoots } from './nestedComponentFiles.js';
 
 const VALID_TYPES = new Set(['string', 'number', 'boolean', 'array', 'object']);
-const VALID_IF_OPERATORS = new Set(['eq', 'neq', 'truthy', 'exists', 'includes']);
+const VALID_IF_OPERATORS = new Set(['eq', 'neq', 'truthy', 'exists', 'isEmpty', 'isNotEmpty', 'includes']);
 const VALID_ATTRS_KEYS = new Set(['classnames', 'id', 'style']);
 const VALID_VALIDATION_KEYS = new Set([
   'type',
@@ -25,10 +31,9 @@ const VALID_D4_OBJECT_KEYS = new Set(['name', 'expand']);
 
 /** Check whether a target directory is inside one of the configured component roots. */
 function isInsideAllowedRoot(targetDir, roots) {
-  const resolved = path.resolve(targetDir);
-  return roots.some(
-    (root) => resolved === root || resolved.startsWith(`${root}${path.sep}`)
-  );
+  if (!isInsideComponentRoots(targetDir, roots)) return false;
+  assertLocalComponentFiles(targetDir, ['attributes.json', 'default-attributes.json', 'elements.json']);
+  return true;
 }
 
 /** Send a JSON response with the cache policy used by editor APIs. */
@@ -105,14 +110,8 @@ function formatOrderedJsonFile(data, order) {
   return entries.length ? `{\n${entries.join(',\n')}\n}\n` : '{}\n';
 }
 
-/** Create parent directories and write ordered JSON to disk. */
-function writeOrderedJsonFile(filePath, data, order) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, formatOrderedJsonFile(data, order));
-}
-
 /** Apply a group of file edits and attempt to restore prior contents if a write fails. */
-function applyDeletionChanges(changes) {
+export function applyFileChanges(changes) {
   const attempted = [];
   try {
     // Verify every source before writing any file to avoid applying a stale edit plan.
@@ -166,7 +165,7 @@ function readBody(req) {
 }
 
 /** Validate an `attrs` block and its optional root-level class rules. */
-function validateAttrsObject(attrs, { root = false, attributeKeys } = {}) {
+function validateAttrsObject(attrs, { root = false, attributeKeys, project = {}, divi = false } = {}) {
   if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) {
     return 'attrs must be an object.';
   }
@@ -178,31 +177,40 @@ function validateAttrsObject(attrs, { root = false, attributeKeys } = {}) {
   if (root && attrs.active !== undefined && typeof attrs.active !== 'boolean') {
     return 'attrs.active must be a boolean.';
   }
-  if (root && attrs.d4 !== undefined && typeof attrs.d4 !== 'string') {
+  if (root && divi && attrs.d4 !== undefined && typeof attrs.d4 !== 'string') {
     return 'attrs.d4 must be a string.';
   }
   if (attrs.classnames !== undefined) {
     const error = validateClassnames(attrs.classnames, { root });
     if (error) return error;
-    if (root && Array.isArray(attrs.classnames)) {
+    if (Array.isArray(attrs.classnames)) {
       const missing = attrs.classnames.find(
-        (rule) => typeof rule === 'object' && !attributeKeys.includes(rule.attr)
+        (rule) => typeof rule === 'object' && rule && (rule.source === 'project'
+          ? !findProjectValue(project, rule.attr).found
+          : root && rule.attr !== undefined && !attributeKeys.includes(rule.attr))
       );
       if (missing) return `Unknown controlling attribute: "${missing.attr}".`;
+      for (const rule of attrs.classnames) {
+        if (!rule || typeof rule !== 'object' || !conditionGroup(rule)) continue;
+        for (const condition of conditionRules(rule)) {
+          const error = validateConditionReference(condition, attributeKeys, project, 'class condition');
+          if (error) return error;
+        }
+      }
     }
   }
   if (attrs.id !== undefined && typeof attrs.id !== 'string') {
     return 'attrs.id must be a string.';
   }
   if (attrs.style !== undefined) {
-    const error = validateStyle(attrs.style, attributeKeys);
+    const error = validateStyle(attrs.style, attributeKeys, project);
     if (error) return error;
   }
   return null;
 }
 
 /** Validate one complete attribute definition before it is persisted. */
-function validateDefinition(key, definition, attributeKeys) {
+function validateDefinition(key, definition, attributeKeys, diviEnabled = false, project = {}, nested = true) {
   const requiredErrors = validateAttributeRequirements(key, definition);
   if (requiredErrors.length > 0) return requiredErrors[0];
   if (definition.type !== undefined && !VALID_TYPES.has(definition.type)) {
@@ -212,16 +220,25 @@ function validateDefinition(key, definition, attributeKeys) {
     return 'labels requires an options array.';
   }
   if (definition.attrs !== undefined) {
-    const attrsErr = validateAttrsObject(definition.attrs, { attributeKeys });
+    const attrsErr = validateAttrsObject(definition.attrs, { attributeKeys, project });
     if (attrsErr) return attrsErr;
   }
   if (definition.if !== undefined) {
     if (!definition.if || typeof definition.if !== 'object' || !definition.if.arg) {
       return 'if requires an arg property.';
     }
-    const ops = Object.keys(definition.if).filter((k) => k !== 'arg');
+    if (definition.if.source !== undefined && (definition.if.source !== 'project' ||
+        typeof definition.if.arg !== 'string' || !definition.if.arg.startsWith('project.') ||
+        !findProjectValue(project, definition.if.arg).found)) {
+      return `Unknown project attribute "${definition.if.arg}".`;
+    }
+    const ops = Object.keys(definition.if).filter((k) => k !== 'arg' && k !== 'source');
     if (ops.length !== 1 || !VALID_IF_OPERATORS.has(ops[0])) {
-      return 'if requires exactly one operator: eq, neq, truthy, exists, or includes.';
+      return 'if requires exactly one operator: eq, neq, truthy, exists, isEmpty, isNotEmpty, or includes.';
+    }
+    if (['isEmpty', 'isNotEmpty', 'includes'].some((operator) => Object.hasOwn(definition.if, operator))) {
+      const error = validateConditions(definition.if, 'if');
+      if (error) return error;
     }
   }
   if (definition.validation !== undefined) {
@@ -255,7 +272,7 @@ function validateDefinition(key, definition, attributeKeys) {
       }
     }
   }
-  if (definition.divi !== undefined) {
+  if (diviEnabled && definition.divi !== undefined) {
     const d = definition.divi;
     if (!d || typeof d !== 'object' || Array.isArray(d)) {
       return 'divi must be an object.';
@@ -293,7 +310,8 @@ function validateDefinition(key, definition, attributeKeys) {
       }
     }
   }
-  return null;
+  return nested ? validateAttributeFields(definition, (fieldKey, field, keys) =>
+    validateDefinition(fieldKey, field, keys, diviEnabled, project, false)) : null;
 }
 
 /** Describe title changes without exposing story file contents. */
@@ -312,13 +330,144 @@ function storyTitleUpdates(changes, rootDir, reverse = false) {
  * @returns {void}
  */
 export function registerAttributesMiddleware(app, options = {}) {
-  const { rootDir, roots, storyRoots } = resolveProjectOptions(options);
+  const paths = resolveProjectOptions(options);
+  const { rootDir, roots, storyRoots } = paths;
+  const diviEnabled = options.divi === true;
   const deletedAttributes = new Map();
+  /** Resolve metadata independently of values, preserving legacy component requests. */
+  const storageFor = (input, req) => {
+    let target;
+    try {
+      target = input.target === undefined ? null : normalizeAttributeTarget(input.target);
+    } catch (error) {
+      error.statusCode = 400;
+      throw error;
+    }
+    const project = target?.scope === 'project';
+    const componentDir = target?.componentDir || input.componentDir;
+    const dir = project ? path.join(rootDir, 'storybook-pages/settings', target.namespace)
+      : path.resolve(rootDir, componentDir || '');
+    if (project) {
+      if (!isInsideComponentRoots(dir, [rootDir]) ||
+          !isInsideComponentRoots(dir, [path.join(rootDir, 'storybook-pages/settings')])) {
+        throw Object.assign(new Error('Project metadata must remain inside storybook-pages/settings.'), { statusCode: 403 });
+      }
+      assertLocalComponentFiles(dir, ['attributes.json']);
+      assertLocalComponentFiles(rootDir, ['attributes.json']);
+      if (!fs.existsSync(path.join(dir, 'attributes.json'))) {
+        throw Object.assign(new Error(`Missing project attribute definitions for ${target.namespace}.`), { statusCode: 404 });
+      }
+      const definitions = readOrderedJsonFile(path.join(dir, 'attributes.json')).data;
+      if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) {
+        throw new Error('Project definitions must be a JSON object.');
+      }
+      if (req.method !== 'GET') {
+        let origin;
+        try { origin = new URL(req.headers?.origin); } catch {
+          throw Object.assign(new Error('A same-origin JSON request is required.'), { statusCode: 403 });
+        }
+        if (!['http:', 'https:'].includes(origin.protocol) || origin.host !== req.headers.host) {
+          throw Object.assign(new Error('A same-origin JSON request is required.'), { statusCode: 403 });
+        }
+        if (req.headers['content-type'] !== 'application/json') {
+          throw Object.assign(new Error('A JSON request is required.'), { statusCode: 415 });
+        }
+      }
+    } else {
+      if (!componentDir) throw Object.assign(new Error('componentDir is required.'), { statusCode: 400 });
+      if (!isInsideAllowedRoot(dir, roots)) {
+        throw Object.assign(new Error('Target directory must be under a configured component root.'), { statusCode: 403 });
+      }
+    }
+    const defaultsPath = project ? path.join(rootDir, 'attributes.json') : path.join(dir, 'default-attributes.json');
+    return {
+      dir, project, target, attrsPath: path.join(dir, 'attributes.json'), defaultsPath,
+      /** Read only this namespace's values while retaining the complete original file. */
+      readDefaults() {
+        const stored = readOrderedJsonFile(defaultsPath);
+        if (!project) return stored;
+        if (!stored.data || typeof stored.data !== 'object' || Array.isArray(stored.data)) {
+          throw new Error('Project attributes must be a JSON object.');
+        }
+        const values = stored.data[target.namespace];
+        if (values !== undefined && (!values || typeof values !== 'object' || Array.isArray(values))) {
+          throw new Error('Project attributes and the selected namespace must be JSON objects.');
+        }
+        return { ...stored, data: values === undefined ? {} : values };
+      },
+      /** Merge edited values into the original project map, never into component defaults. */
+      defaultChange(defaults, order, original) {
+        const data = project ? JSON.parse(original || '{}') : defaults;
+        if (project) Object.defineProperty(data, target.namespace, { value: defaults, enumerable: true, configurable: true });
+        return { path: defaultsPath, original,
+          content: formatOrderedJsonFile(data, project ? Object.keys(data) : order) };
+      },
+    };
+  };
+  app.put('/__caweb/project-values', async (req, res) => {
+      try {
+        const { target, values } = await readBody(req);
+        if (target?.scope !== 'project') {
+          sendJson(res, 400, { error: 'An explicit project target is required.' });
+          return;
+        }
+        const storage = storageFor({ target }, req);
+        const { data: definitions } = readOrderedJsonFile(storage.attrsPath);
+        if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) {
+          throw new Error('Project definitions must be a JSON object.');
+        }
+        const error = validateProjectValues(values, definitions);
+        if (error) { sendJson(res, 400, { error }); return; }
+        const { data: defaults, original } = storage.readDefaults();
+        const next = { ...defaults, ...values };
+        applyFileChanges([storage.defaultChange(next, Object.keys(next), original)]);
+        sendJson(res, 200, { ok: true, defaults: next });
+      } catch (error) {
+        sendJson(res, error.statusCode || 500, { error: error.message });
+      }
+  });
+  /** Require explicit confirmation before modifying a shared component. */
+  const requireSharedConfirmation = (dir, confirmed) => {
+    const uses = findNestedConsumers(dir, paths);
+    if (uses.length && confirmed !== true) {
+      const error = new Error(`Confirm changes to this shared component; it is referenced by ${uses.join(', ')}.`);
+      error.statusCode = 409;
+      throw error;
+    }
+    return uses;
+  };
+  /** Prevent removing or renaming an attribute used by an explicit parent binding. */
+  const rejectBoundAttribute = (dir, key, uses) => {
+    const target = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
+    for (const use of uses) {
+      const file = path.join(rootDir, use, 'elements.json');
+      const nodes = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const bound = componentNodes(nodes).some((node) => {
+        const child = path.resolve(rootDir, node.component);
+        return fs.existsSync(child) && fs.realpathSync(child) === target &&
+          Object.hasOwn(node.bindings || {}, key);
+      });
+      if (bound) {
+        const error = new Error(`Remove the "${key}" binding in ${use} before renaming or deleting it.`);
+        error.statusCode = 409;
+        throw error;
+      }
+    }
+  };
 
   app.get('/__caweb/attributes', (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       const componentDir = url.searchParams.get('componentDir') || '';
+      const rawTarget = url.searchParams.get('target');
+      if (rawTarget !== null) {
+        const storage = storageFor({ target: JSON.parse(rawTarget), componentDir }, req);
+        const { data: attributes, order } = readOrderedJsonFile(storage.attrsPath);
+        sendJson(res, 200, { attributes, order: order.filter((key) => key !== 'attrs'),
+          defaults: storage.readDefaults().data, projectAttributes: readProjectAttributes(rootDir),
+          usedBy: storage.project ? [] : findNestedConsumers(storage.dir, paths) });
+        return;
+      }
       if (!componentDir) {
         sendJson(res, 400, { error: 'componentDir query parameter is required.' });
         return;
@@ -335,46 +484,57 @@ export function registerAttributesMiddleware(app, options = {}) {
         attributes,
         order: order.filter((key) => key !== 'attrs'),
         defaults: readJsonFile(path.join(dir, 'default-attributes.json')),
+        projectAttributes: readProjectAttributes(rootDir),
+        usedBy: findNestedConsumers(dir, paths),
       });
     } catch (err) {
-      sendJson(res, 500, { error: err.message });
+      sendJson(res, err.statusCode || 500, { error: err.message });
     }
   });
 
   app.post('/__caweb/attributes', async (req, res) => {
     try {
-      const {
+      let {
         componentDir,
         key,
         previousKey,
         rootAttrs,
         definition,
         defaultValue,
+        confirmShared,
+        target,
       } = await readBody(req);
 
-      if (!componentDir) {
+      if (!componentDir && !target) {
         sendJson(res, 400, { error: 'componentDir is required.' });
         return;
       }
 
-      const dir = path.resolve(rootDir, componentDir);
-      if (!isInsideAllowedRoot(dir, roots)) {
-        sendJson(res, 403, { error: 'Target directory must be under a configured component root.' });
-        return;
-      }
-
-      const attrsPath = path.join(dir, 'attributes.json');
-      const defaultsPath = path.join(dir, 'default-attributes.json');
+      const storage = storageFor({ componentDir, target }, req);
+      const { dir, attrsPath } = storage;
       const { data: attrs, order: storedOrder, original: originalAttrs } = readOrderedJsonFile(attrsPath);
-      const defaults = readJsonFile(defaultsPath);
+      const { data: defaults, original: originalDefaults } = storage.readDefaults();
+      const project = readProjectAttributes(rootDir);
+      const uses = storage.project ? [] : requireSharedConfirmation(dir, confirmShared);
+      if (previousKey && previousKey !== key) rejectBoundAttribute(dir, previousKey, uses);
 
       if (rootAttrs !== undefined) {
+        if (storage.project) {
+          sendJson(res, 400, { error: 'Project settings do not have component-root attrs.' });
+          return;
+        }
         const wasActive = attrs.attrs?.active !== false;
+        if (!diviEnabled && Object.hasOwn(attrs.attrs || {}, 'd4') &&
+            (rootAttrs === null || typeof rootAttrs === 'object' && !Array.isArray(rootAttrs))) {
+          rootAttrs = { ...rootAttrs, d4: attrs.attrs.d4 };
+        }
         if (rootAttrs === null) {
           delete attrs.attrs;
         } else {
           const rootErr = validateAttrsObject(rootAttrs, {
             root: true,
+            divi: diviEnabled,
+            project,
             attributeKeys: Object.keys(attrs).filter((key) => key !== 'attrs'),
           });
           if (rootErr) {
@@ -394,7 +554,7 @@ export function registerAttributesMiddleware(app, options = {}) {
           }
         }
         fs.mkdirSync(dir, { recursive: true });
-        applyDeletionChanges([
+        applyFileChanges([
           ...storyChanges,
           { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, order) },
         ]);
@@ -405,11 +565,20 @@ export function registerAttributesMiddleware(app, options = {}) {
         return;
       }
 
+      if (!diviEnabled && definition && typeof definition === 'object') {
+        const previous = attrs[previousKey || key];
+        if (previous && Object.hasOwn(previous, 'divi')) definition.divi = previous.divi;
+        else delete definition.divi;
+      }
       const validationError = validateDefinition(key, definition,
-        [...Object.keys(attrs).filter((name) => name !== 'attrs'), key]);
+        [...Object.keys(attrs).filter((name) => name !== 'attrs'), key], diviEnabled, project);
       if (validationError) {
         sendJson(res, 400, { error: validationError });
         return;
+      }
+      if (storage.project) {
+        const valueError = validateProjectValues({ [key]: defaultValue }, { [key]: definition });
+        if (valueError) { sendJson(res, 400, { error: valueError }); return; }
       }
 
       if (previousKey && !Object.prototype.hasOwnProperty.call(attrs, previousKey)) {
@@ -422,18 +591,13 @@ export function registerAttributesMiddleware(app, options = {}) {
       }
       let order = storedOrder;
       if (previousKey && previousKey !== key) {
-        if (Array.isArray(attrs.attrs?.classnames)) {
-          attrs.attrs.classnames = attrs.attrs.classnames.map((rule) =>
-            rule && typeof rule === 'object' && rule.attr === previousKey
-              ? { ...rule, attr: key }
-              : rule
-          );
-        }
         for (const htmlAttrs of [attrs.attrs, ...Object.values(attrs).map((config) => config?.attrs), definition.attrs]) {
+          if (Array.isArray(htmlAttrs?.classnames)) {
+            htmlAttrs.classnames = htmlAttrs.classnames.map((rule) => renameConditionAttribute(rule, previousKey, key));
+          }
           if (!htmlAttrs?.style) continue;
           htmlAttrs.style = Object.fromEntries(Object.entries(htmlAttrs.style).map(([property, value]) => [
-            property, value && typeof value === 'object' && value.attr === previousKey
-              ? { ...value, attr: key } : value,
+            property, renameConditionAttribute(value, previousKey, key),
           ]));
         }
         delete attrs[previousKey];
@@ -447,75 +611,76 @@ export function registerAttributesMiddleware(app, options = {}) {
       Object.defineProperty(attrs, key, { value: savedDefinition, enumerable: true, configurable: true, writable: true });
       Object.defineProperty(defaults, key, { value: defaultValue, enumerable: true, configurable: true, writable: true });
       order = getStoredOrder(attrs, [...order, key], { pinAttrsFirst: true });
-      writeOrderedJsonFile(attrsPath, attrs, order);
-      writeOrderedJsonFile(defaultsPath, defaults, order);
+      fs.mkdirSync(dir, { recursive: true });
+      applyFileChanges([
+        { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, order) },
+        storage.defaultChange(defaults, order, originalDefaults),
+      ]);
 
       sendJson(res, 200, { ok: true, key, attributes: attrs, defaults, order: order.filter((item) => item !== 'attrs') });
     } catch (err) {
-      sendJson(res, 500, { error: err.message });
+      sendJson(res, err.statusCode || 500, { error: err.message });
     }
   });
 
   app.put('/__caweb/attributes', async (req, res) => {
     try {
-      const { componentDir, order } = await readBody(req);
-      if (!componentDir || !Array.isArray(order)) {
+      const { componentDir, order, confirmShared, target } = await readBody(req);
+      if ((!componentDir && !target) || !Array.isArray(order)) {
         sendJson(res, 400, { error: 'componentDir and an order array are required.' });
         return;
       }
 
-      const dir = path.resolve(rootDir, componentDir);
-      if (!isInsideAllowedRoot(dir, roots)) {
-        sendJson(res, 403, { error: 'Target directory must be under a configured component root.' });
-        return;
-      }
-
-      const attrsPath = path.join(dir, 'attributes.json');
-      const defaultsPath = path.join(dir, 'default-attributes.json');
-      const { data: attrs, order: storedOrder } = readOrderedJsonFile(attrsPath);
-      const defaults = readJsonFile(defaultsPath);
+      const storage = storageFor({ componentDir, target }, req);
+      const { dir, attrsPath } = storage;
+      if (!storage.project) requireSharedConfirmation(dir, confirmShared);
+      const { data: attrs, order: storedOrder, original: originalAttrs } = readOrderedJsonFile(attrsPath);
+      const { data: defaults, original: originalDefaults } = storage.readDefaults();
       const nextOrder = getStoredOrder(attrs, [...order, ...storedOrder], { pinAttrsFirst: true });
-      writeOrderedJsonFile(attrsPath, attrs, nextOrder);
-      writeOrderedJsonFile(defaultsPath, defaults, nextOrder);
+      fs.mkdirSync(dir, { recursive: true });
+      applyFileChanges([
+        { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, nextOrder) },
+        storage.defaultChange(defaults, nextOrder, originalDefaults),
+      ]);
 
       sendJson(res, 200, { ok: true, attributes: attrs, defaults, order: nextOrder.filter((item) => item !== 'attrs') });
     } catch (err) {
-      sendJson(res, 500, { error: err.message });
+      sendJson(res, err.statusCode || 500, { error: err.message });
     }
   });
 
   app.delete('/__caweb/attributes', async (req, res) => {
     try {
-      const { componentDir, key } = await readBody(req);
-      if (!componentDir || !key) {
+      const { componentDir, key, confirmShared, target } = await readBody(req);
+      if ((!componentDir && !target) || !key) {
         sendJson(res, 400, { error: 'componentDir and key are required.' });
         return;
       }
 
-      const dir = path.resolve(rootDir, componentDir);
-      if (!isInsideAllowedRoot(dir, roots)) {
-        sendJson(res, 403, { error: 'Target directory must be under a configured component root.' });
-        return;
-      }
-
-      const attrsPath = path.join(dir, 'attributes.json');
-      const defaultsPath = path.join(dir, 'default-attributes.json');
+      const storage = storageFor({ componentDir, target }, req);
+      const { dir, attrsPath } = storage;
+      const uses = storage.project ? [] : requireSharedConfirmation(dir, confirmShared);
+      rejectBoundAttribute(dir, key, uses);
       const { data: attrs, order, original: originalAttrs } = readOrderedJsonFile(attrsPath);
-      const { data: defaults, original: originalDefaults } = readOrderedJsonFile(defaultsPath);
+      const { data: defaults, original: originalDefaults } = storage.readDefaults();
 
       if (!Object.prototype.hasOwnProperty.call(attrs, key)) {
         sendJson(res, 404, { error: `Attribute "${key}" does not exist.` });
         return;
       }
 
-      if (Array.isArray(attrs.attrs?.classnames) &&
-          attrs.attrs.classnames.some((rule) => rule && typeof rule === 'object' && rule.attr === key)) {
+      const classnameReference = Object.entries(attrs).some(([name, config]) => name !== key &&
+        Array.isArray((name === 'attrs' ? config : config.attrs)?.classnames) &&
+        (name === 'attrs' ? config : config.attrs).classnames.some((rule) =>
+          [rule, ...conditionRules(rule)].some((condition) => condition?.source !== 'project' && condition?.attr === key)));
+      if (classnameReference) {
         sendJson(res, 400, { error: `Remove root class rules referencing "${key}" before deleting it.` });
         return;
       }
       const styleReference = Object.entries(attrs).some(([name, config]) => name !== key &&
         Object.values((name === 'attrs' ? config : config.attrs)?.style || {}).some(
-          (rule) => rule && typeof rule === 'object' && rule.attr === key));
+          (rule) => [rule, ...conditionRules(rule)].some((condition) =>
+            condition?.source !== 'project' && condition?.attr === key)));
       if (styleReference) {
         sendJson(res, 400, { error: `Remove style rules referencing "${key}" before deleting it.` });
         return;
@@ -527,7 +692,7 @@ export function registerAttributesMiddleware(app, options = {}) {
       const defaultValue = defaults[key];
       let storyChanges;
       try {
-        storyChanges = isRoot
+        storyChanges = storage.project ? [] : isRoot
           ? (definition?.active === false ? prepareStoryDeprecation(dir, true) : [])
           : prepareStoryAttributeCleanup(dir, storyRoots, key, options);
       } catch (error) {
@@ -543,11 +708,11 @@ export function registerAttributesMiddleware(app, options = {}) {
       const changes = [
         ...storyChanges,
         { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, nextOrder) },
-        ...(hasDefault ? [{ path: defaultsPath, original: originalDefaults, content: formatOrderedJsonFile(defaults, nextOrder) }] : []),
+        ...(hasDefault ? [storage.defaultChange(defaults, nextOrder, originalDefaults)] : []),
       ];
-      applyDeletionChanges(changes);
+      applyFileChanges(changes);
       const restoreToken = randomUUID();
-      deletedAttributes.set(restoreToken, { dir, key, definition, hasDefault, defaultValue, order, storyChanges });
+      deletedAttributes.set(restoreToken, { dir, project: storage.project, key, definition, hasDefault, defaultValue, order, storyChanges });
 
       sendJson(res, 200, {
         ok: true, attributes: attrs, defaults, order: nextOrder.filter((item) => item !== 'attrs'),
@@ -556,27 +721,28 @@ export function registerAttributesMiddleware(app, options = {}) {
         storyTitleUpdates: storyTitleUpdates(storyChanges, rootDir),
       });
     } catch (err) {
-      sendJson(res, 500, { error: err.message });
+      sendJson(res, err.statusCode || 500, { error: err.message });
     }
   });
 
   app.post('/__caweb/attributes/restore', async (req, res) => {
     try {
-      const { componentDir, restoreToken } = await readBody(req);
+      const { componentDir, restoreToken, confirmShared, target } = await readBody(req);
       const deleted = deletedAttributes.get(restoreToken);
-      if (!componentDir || !restoreToken) {
+      if ((!componentDir && !target) || !restoreToken) {
         sendJson(res, 400, { error: 'componentDir and restoreToken are required.' });
         return;
       }
-      if (!deleted || path.resolve(componentDir) !== deleted.dir) {
+      const storage = storageFor({ componentDir, target }, req);
+      if (!deleted || storage.dir !== deleted.dir || storage.project !== deleted.project) {
         sendJson(res, 404, { error: 'Deletion history is unavailable for this directory.' });
         return;
       }
       const { dir, key, definition, hasDefault, defaultValue, order, storyChanges } = deleted;
-      const attrsPath = path.join(dir, 'attributes.json');
-      const defaultsPath = path.join(dir, 'default-attributes.json');
+      if (!storage.project) requireSharedConfirmation(dir, confirmShared);
+      const { attrsPath } = storage;
       const { data: attrs, order: currentOrder, original: originalAttrs } = readOrderedJsonFile(attrsPath);
-      const { data: defaults, original: originalDefaults } = readOrderedJsonFile(defaultsPath);
+      const { data: defaults, original: originalDefaults } = storage.readDefaults();
       if (Object.prototype.hasOwnProperty.call(attrs, key) ||
           (hasDefault && Object.prototype.hasOwnProperty.call(defaults, key))) {
         sendJson(res, 409, { error: `Cannot restore "${key}" because it already exists.` });
@@ -601,10 +767,10 @@ export function registerAttributesMiddleware(app, options = {}) {
         : previousNeighbor ? nextOrder.indexOf(previousNeighbor) + 1 : nextOrder.length;
       nextOrder.splice(insertAt, 0, key);
       const restoredOrder = getStoredOrder(attrs, nextOrder, { pinAttrsFirst: true });
-      applyDeletionChanges([
+      applyFileChanges([
         ...storyChanges.map((change) => ({ path: change.path, original: change.content, content: change.original })),
         { path: attrsPath, original: originalAttrs, content: formatOrderedJsonFile(attrs, restoredOrder) },
-        ...(hasDefault ? [{ path: defaultsPath, original: originalDefaults, content: formatOrderedJsonFile(defaults, restoredOrder) }] : []),
+        ...(hasDefault ? [storage.defaultChange(defaults, restoredOrder, originalDefaults)] : []),
       ]);
       deletedAttributes.delete(restoreToken);
       sendJson(res, 200, {
@@ -612,7 +778,7 @@ export function registerAttributesMiddleware(app, options = {}) {
         storyTitleUpdates: storyTitleUpdates(storyChanges, rootDir, true),
       });
     } catch (err) {
-      sendJson(res, 500, { error: err.message });
+      sendJson(res, err.statusCode || 500, { error: err.message });
     }
   });
 

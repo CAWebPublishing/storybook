@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { generateAttributesSchema } from './attributes.js';
+import { loadProjectOptions } from '../config.js';
 
 const { values } = parseArgs({
   options: {
@@ -11,11 +12,12 @@ const { values } = parseArgs({
   },
 });
 try {
+  const options = await loadProjectOptions(values['root-dir']);
   console.log(generateAttributesSchema({
+    ...options,
     check: values.check,
-    rootDir: values['root-dir'],
-    schemaPath: values['schema-path'],
-    roots: values.roots,
+    ...(values['schema-path'] !== undefined ? { schemaPath: values['schema-path'] } : {}),
+    ...(values.roots !== undefined ? { roots: values.roots } : {}),
   }));
 } catch (error) {
   console.error(error.message);

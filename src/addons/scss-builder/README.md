@@ -2,6 +2,10 @@
 
 The SCSS Builder opens the current component or semantic directory's existing
 `styles.scss`. Enter another directory and select **Load** to change targets.
+For other stories, the builder waits for a directory unless `defaultDirs.scss`
+is configured.
+When Element Builder output is available, its preview also uses the current
+project-attribute snapshot, including nested component references.
 The structured editor applies selector and declaration changes to the SCSS
 draft; the text editor provides access to the entire stylesheet, including
 imports, nesting, mixins, variables, and comments. Structured edits preserve
@@ -90,7 +94,7 @@ Each declaration displays Property, Value, and `!important` on separate rows.
 Property and Value use the full available width; the remove action sits beside
 `!important`.
 
-With **Live preview** enabled, valid unsaved changes replace the main Storybook
+Valid unsaved changes automatically replace the main Storybook
 stylesheet and any separately loaded copies of the target component stylesheet
 in the canvas. Saved target styles are temporarily disabled, so removed declarations
 do not remain active. Draft CSS is placed after the other stylesheets; unrelated
@@ -101,6 +105,12 @@ stylesheet's original media setting.
 Invalid SCSS displays an error and restores the saved preview.
 The preview compiles the main Sass entry with the draft substituted;
 if the component is not imported there, its draft is appended for the preview.
+To preview alternate themes, configure `scssPreviewRoots` as an array of
+project-relative directories. Mark each active main `<style>` with
+`data-caweb-main-styles` and `data-caweb-scss-entry`, where the latter is the
+project-relative path to a regular `.scss` file directly inside an allowed
+directory. If several are marked, the last one is used. The preview recompiles
+when the marked entry changes and otherwise retains the configured main entry.
 Changes are not written until **Save** is selected. Saving validates the Sass
 and refuses to overwrite a file that has changed since it was loaded. Reload to
 resolve a conflict, after copying any draft you want to keep.

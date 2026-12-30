@@ -25,7 +25,7 @@ export function getConfigOptions(config, rootDir) {
     console.warn('Top-level iconSelection is deprecated; move it to caweb.iconSelection in storybook.config.js.');
   }
   const iconSelection = options.iconSelection !== undefined ? options.iconSelection : config.iconSelection;
-  for (const name of ['docs']) {
+  for (const name of ['docs', 'divi']) {
     if (options[name] !== undefined && typeof options[name] !== 'boolean') {
       throw new Error(`caweb.${name} must be a boolean.`);
     }
@@ -43,6 +43,19 @@ export function getConfigOptions(config, rootDir) {
     }
   }
   return result;
+}
+
+/**
+ * Load the optional root Storybook config for package command-line tools.
+ * @param {string} rootDir Consumer project directory.
+ * @returns {Promise<object>} Validated consumer options.
+ */
+export async function loadProjectOptions(rootDir = process.cwd()) {
+  const root = path.resolve(rootDir);
+  const filename = path.join(root, 'storybook.config.js');
+  if (!fs.existsSync(filename)) return { rootDir: root };
+  const { default: config } = await import(pathToFileURL(filename).href);
+  return getConfigOptions(config, root);
 }
 
 /**

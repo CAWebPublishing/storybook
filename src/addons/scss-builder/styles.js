@@ -20,6 +20,18 @@ export const toolbarStyle = {
   gridColumn: '1 / -1',
 };
 
+export const componentToolbarStyle = {
+  ...toolbarStyle,
+  alignItems: 'flex-end',
+};
+
+export const componentActionsStyle = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 8,
+  minWidth: 0,
+};
+
 export const textareaStyle = {
   ...previewPreStyle,
   width: '100%',

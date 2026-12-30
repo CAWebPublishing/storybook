@@ -25,12 +25,14 @@ async function loadControls(manager, entry = '../src/addons/attribute-builder/Ic
   const result = await build({
     entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
     bundle: true, platform: 'node', format: 'cjs', write: false,
-    external: ['react', 'storybook/*', '@storybook/*'],
+    external: ['react', 'react-dom', 'storybook/*', '@storybook/*'],
   });
   const module = { exports: {} };
   const require = (name) => {
     if (name === 'react') return { ...React, useState: (initial) => [initial, () => {}], ...reactOverrides };
+    if (name === 'react-dom') return { createPortal: (element) => element };
     if (name === 'storybook/internal/csf') return { includeConditionalArg };
+    if (name === 'storybook/internal/core-events') return { STORY_ARGS_UPDATED: 'storyArgsUpdated' };
     if (name === 'storybook/manager-api') return manager;
     if (name === '@storybook/addon-docs/blocks') return { PureArgsTable: 'native-args-table' };
     if (name === 'storybook/internal/components') return {
@@ -41,7 +43,7 @@ async function loadControls(manager, entry = '../src/addons/attribute-builder/Ic
     };
     if (name === 'storybook/theming/emotion') return { keyframes, styled };
     if (name === '@storybook/icons') return { ChevronDownIcon: 'down-chevron', ChevronRightIcon: 'right-chevron',
-      AddIcon: 'add-icon', CheckIcon: 'check-icon', UndoIcon: 'undo-icon' };
+      AddIcon: 'add-icon', CheckIcon: 'check-icon', UndoIcon: 'undo-icon', TrashIcon: 'trash-icon' };
     throw new Error(`Unexpected import: ${name}`);
   };
   Function('require', 'module', 'exports', result.outputFiles[0].text)(require, module, module.exports);
@@ -77,16 +79,103 @@ test('only icon-aware panels own their scroll area while retaining native story 
   const module = await loadControls({
     useStorybookApi: () => ({ getCurrentStoryData: () => ({ id: 'example', argTypes: rows }) }),
   }, '../src/addons/attribute-builder/controlsPreviewPanel.jsx', { useEffect: () => {} });
-  const custom = module.ControlsPreviewPanel({ active: true, renderPanel: () => panel });
+  const custom = module.ControlsPreviewPanel({ active: true, renderPanel: () => panel }).props.children;
   assert.equal(custom.props.hasScrollbar, false);
   assert.equal(custom.props.hasHorizontalScrollbar, false);
   assert.equal(custom.props.children.props.createStory, createStory);
   rows = { title: { control: 'text' } };
-  const native = module.ControlsPreviewPanel({ active: true, renderPanel: () => panel });
+  const native = module.ControlsPreviewPanel({ active: true, renderPanel: () => panel }).props.children;
   assert.equal(native.props.hasScrollbar, true);
   assert.equal(native.props.hasHorizontalScrollbar, true);
-  assert.equal(native.props.children.type, 'native-controls');
-  assert.equal(native.props.children.props.createStory, createStory);
+  assert.equal(native.props.children.props.controls.type, 'native-controls');
+  assert.equal(native.props.children.props.controls.props.createStory, createStory);
+});
+
+test('Controls panel refreshes native actions after array args update for the selected story', async () => {
+  const channel = new (await import('node:events')).EventEmitter();
+  const story = { id: 'example--navigation', type: 'story', args: { items: [{ label: 'Before' }] }, argTypes: {} };
+  const api = { getCurrentStoryData: () => story };
+  let refresh;
+  let version = 0;
+  let scheduled = false;
+  const renderedLabels = [];
+  const controls = React.createElement('native-controls', { saveStory() {} });
+  const panel = React.createElement('native-panel', null, controls);
+  const module = await loadControls({
+    addons: { getChannel: () => channel },
+    useStorybookApi: () => api,
+  }, '../src/addons/attribute-builder/controlsPreviewPanel.jsx', {
+    useEffect: (callback) => { refresh = callback; },
+    useState: (initial) => [version ?? initial, (update) => {
+      version = typeof update === 'function' ? update(version) : update;
+      scheduled = true;
+    }],
+  });
+  const renderPanel = () => {
+    renderedLabels.push(api.getCurrentStoryData().args.items[0].label);
+    return panel;
+  };
+  module.ControlsPreviewPanel({ active: true, renderPanel });
+  const cleanup = refresh();
+  channel.emit('storyArgsUpdated', { storyId: 'example--other', args: { items: [{ label: 'Other' }] } });
+  assert.equal(scheduled, false);
+  story.args = { items: [{ label: 'After' }] };
+  channel.emit('storyArgsUpdated', { storyId: story.id, args: story.args });
+  assert.equal(scheduled, true);
+  module.ControlsPreviewPanel({ active: true, renderPanel });
+  assert.deepEqual(renderedLabels, ['Before', 'After']);
+  cleanup();
+  scheduled = false;
+  channel.emit('storyArgsUpdated', { storyId: story.id, args: { items: [] } });
+  assert.equal(scheduled, false);
+});
+
+test('native Controls places deletion beside conditional actions and shows it when unchanged', async (t) => {
+  const previous = { CONFIG_TYPE: globalThis.CONFIG_TYPE, MutationObserver: globalThis.MutationObserver };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  globalThis.CONFIG_TYPE = 'DEVELOPMENT';
+  let actionContainer = null;
+  let notify;
+  globalThis.MutationObserver = class {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  const root = { querySelector: (selector) => selector.includes('Reset changes') && actionContainer ? { parentElement: actionContainer } : null };
+  const state = [];
+  let hookIndex = 0;
+  let effects = 0;
+  const api = { getCurrentStoryData: () => ({ id: 'example--first', importPath: './src/example.stories.jsx', type: 'story', argTypes: {} }) };
+  const module = await loadControls({ useStorybookApi: () => api, useParameter: () => ({}) },
+    '../src/addons/attribute-builder/controlsPreviewPanel.jsx', {
+      useEffect: (callback) => { effects += 1; if (effects === 2) callback(); },
+      useRef: () => ({ current: root }),
+      useState: (initial) => {
+        const index = hookIndex++;
+        if (!(index in state)) state[index] = initial;
+        return [state[index], (update) => { state[index] = typeof update === 'function' ? update(state[index]) : update; }];
+      },
+    });
+  const panel = React.createElement('native-panel', null, React.createElement('native-controls', { saveStory() {} }));
+  hookIndex = 0;
+  const wrapped = module.ControlsPreviewPanel({ active: true, renderPanel: () => panel }).props.children.props.children;
+  /** Render the native wrapper after a Storybook action-bar update. */
+  const render = () => { hookIndex = 1; return wrapped.type(wrapped.props); };
+  let tree = render();
+  assert.equal(React.Children.toArray(tree.props.children).length, 2);
+  assert.equal(React.Children.toArray(tree.props.children)[1].props.api, undefined);
+  actionContainer = {};
+  notify();
+  tree = render();
+  assert.equal(React.Children.toArray(tree.props.children)[1].props.api, api);
+  actionContainer = null;
+  notify();
+  assert.equal(React.Children.toArray(render().props.children).length, 2);
 });
 
 test('Icon Picker metadata round-trips without a per-attribute catalog', async () => {
@@ -373,4 +462,68 @@ test('story actions appear outside scrolling controls only for editable unsaved 
   globalThis.CONFIG_TYPE = 'DEVELOPMENT';
   rows = {};
   assert.equal(actions(render()).length, 0);
+});
+
+test('delete story requires confirmation, reports failures, and selects another story after success', async (t) => {
+  const previous = { fetch: globalThis.fetch, CONFIG_TYPE: globalThis.CONFIG_TYPE };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  globalThis.CONFIG_TYPE = 'DEVELOPMENT';
+  const state = [];
+  let hookIndex = 0;
+  const module = await loadControls({}, '../src/addons/attribute-builder/DeleteStory.jsx', {
+    useState: (initial) => {
+      const index = hookIndex++;
+      if (!(index in state)) state[index] = initial;
+      return [state[index], (update) => { state[index] = typeof update === 'function' ? update(state[index]) : update; }];
+    },
+  });
+  let current = { type: 'story', id: 'example--first', importPath: './src/example.stories.jsx', name: 'First' };
+  const selected = [];
+  const api = {
+    getCurrentStoryData: () => current,
+    getIndex: () => ({ entries: { first: current, second: { id: 'example--second', type: 'story' } } }),
+    selectStory: (id) => selected.push(id),
+  };
+  /** Render the delete control with its retained dialog state. */
+  const render = () => { hookIndex = 0; return module.default({ api }); };
+  const dialog = (tree) => find(tree, (node) => node.type !== 'button' && node.props.ariaLabel === 'Delete story')[0];
+  const button = (tree, label) => find(tree, (node) => node.type === 'button' && node.props.ariaLabel === label)[0];
+  const confirm = (tree) => find(tree, (node) => node.type === 'button' && node.props.children === 'Delete')[0];
+  assert.equal(module.canDeleteStory(current), true);
+  assert.equal(module.canDeleteStory({ ...current, refId: 'external' }), false);
+  assert.equal(module.canDeleteStory(current, { disableSaveFromUI: true }), false);
+  globalThis.CONFIG_TYPE = 'PRODUCTION';
+  assert.equal(module.canDeleteStory(current), false);
+  globalThis.CONFIG_TYPE = 'DEVELOPMENT';
+  let tree = render();
+  assert.equal(dialog(tree).props.open, false);
+  button(tree, 'Delete story').props.onClick();
+  tree = render();
+  assert.equal(dialog(tree).props.open, true);
+  dialog(tree).props.onOpenChange(false);
+  assert.equal(dialog(render()).props.open, false);
+  button(render(), 'Delete story').props.onClick();
+  let sent;
+  globalThis.fetch = async (url, options) => {
+    sent = { url, ...options };
+    return new Response(JSON.stringify({ error: 'Cannot delete' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+  };
+  await confirm(render()).props.onClick();
+  tree = render();
+  assert.equal(dialog(tree).props.open, true);
+  assert.equal(find(tree, (node) => node.type === 'modal-error')[0].props.children, 'Cannot delete');
+  assert.deepEqual(JSON.parse(sent.body), { storyId: current.id, importPath: current.importPath });
+  globalThis.fetch = async () => new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } });
+  await confirm(tree).props.onClick();
+  assert.equal(dialog(render()).props.open, false);
+  assert.deepEqual(selected, ['example--second']);
+  button(render(), 'Delete story').props.onClick();
+  current = { ...current, id: 'example--second' };
+  await confirm(render()).props.onClick();
+  assert.match(find(render(), (node) => node.type === 'modal-error')[0].props.children, /selected story changed/);
 });

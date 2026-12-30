@@ -23,11 +23,15 @@ export function resolveProjectOptions(options = {}) {
   };
   const roots = options.roots ?? ['src/components', 'src/semantics'];
   const storyRoots = options.storyRoots ?? ['src', 'storybook-pages'];
+  const scssPreviewRoots = options.scssPreviewRoots ?? [];
   if (!Array.isArray(roots) || !roots.length || !roots.every((root) => typeof root === 'string')) {
     throw new Error('roots must be a nonempty array of project directories.');
   }
   if (!Array.isArray(storyRoots) || !storyRoots.every((root) => typeof root === 'string')) {
     throw new Error('storyRoots must be an array of project directories.');
+  }
+  if (!Array.isArray(scssPreviewRoots) || !scssPreviewRoots.every((root) => typeof root === 'string' && root.trim())) {
+    throw new Error('scssPreviewRoots must be an array of project directories.');
   }
   const srcDir = resolve(options.srcDir ?? 'src');
   if (options.iconSelection !== undefined &&
@@ -41,6 +45,7 @@ export function resolveProjectOptions(options = {}) {
     roots: roots.map(resolve),
     storyRoots: storyRoots.map(resolve),
     entry: resolve(options.entry ?? path.join(srcDir, 'styles/index.scss')),
+    scssPreviewRoots: scssPreviewRoots.map(resolve),
     schemaPath: resolve(options.schemaPath ?? 'schemas/attributes.schema.json'),
     iconSelection: options.iconSelection === undefined ? undefined : resolve(options.iconSelection),
     loadPaths: [path.join(srcDir, 'styles'), path.join(rootDir, 'node_modules'),

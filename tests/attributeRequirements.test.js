@@ -31,10 +31,52 @@ test('generated and checked-in schemas require nonblank keys, labels, and descri
     }
     assert.equal(schema.properties.attrs.type, 'object');
     assert.deepEqual(schema.properties.attrs.properties.active, { type: 'boolean', default: true });
-    assert.deepEqual(schema.properties.attrs.properties.d4, { type: 'string' });
+    assert.deepEqual(schema.properties.attrs.properties.d4, {});
     assert.equal(schema.additionalProperties.properties.attrs.properties.active, undefined);
     assert.equal(schema.additionalProperties.properties.attrs.properties.d4, undefined);
   }
+  assert.deepEqual(buildSchema({ divi: true }).properties.attrs.properties.d4, { type: 'string' });
+});
+
+test('attribute saves accept array conditions and reject invalid or mixed operators', async (t) => {
+  const { registerAttributesMiddleware } = await import('../src/utils/attributesApi.js');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-array-conditions-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'src/components/example');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'attributes.json'), JSON.stringify({
+    choices: { label: 'Choices', description: 'Choices', type: 'array' },
+  }));
+  let post;
+  registerAttributesMiddleware({ get() {}, post(url, handler) {
+    if (url === '/__caweb/attributes') post = handler;
+  }, put() {}, delete() {} }, { rootDir: root });
+  let created = false;
+  const save = async (condition) => {
+    let payload;
+    const response = { setHeader() {}, end(value) { payload = JSON.parse(value); } };
+    const definition = { label: 'Title', description: 'Title',
+      if: { arg: 'choices', ...condition },
+      attrs: { classnames: [{ ...condition, class: 'matched' }],
+        style: { color: { attr: 'choices', ...condition, value: 'red' } } },
+    };
+    await post(Readable.from([JSON.stringify({ componentDir: dir, key: 'title', definition,
+      ...(created ? { previousKey: 'title' } : {}) })]), response);
+    if (response.statusCode === 200) created = true;
+    return { status: response.statusCode, payload };
+  };
+  for (const condition of [{ isEmpty: true }, { isNotEmpty: true }, { includes: false }, { includes: 0 }]) {
+    const result = await save(condition);
+    assert.equal(result.status, 200, JSON.stringify(result.payload));
+    assert.deepEqual(result.payload.attributes.title.if, { arg: 'choices', ...condition });
+    assert.deepEqual(validateAttributesFile(path.join(dir, 'attributes.json'), { rootDir: root }), []);
+  }
+  for (const condition of [{ isEmpty: false }, { isNotEmpty: true, includes: '' }, { includes: {} }]) {
+    const result = await save(condition);
+    assert.equal(result.status, 400, JSON.stringify(result.payload));
+    assert.ok(result.payload.error);
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(new URL('../schemas/attributes.schema.json', import.meta.url), 'utf8')), buildSchema());
 });
 
 test('root active state moves story titles transactionally and restores them on reactivation and undo', async (t) => {
@@ -53,7 +95,7 @@ test('root active state moves story titles transactionally and restores them on 
   fs.writeFileSync(second, typed);
   const routes = {};
   registerAttributesMiddleware(Object.fromEntries(['get', 'post', 'put', 'delete'].map((method) =>
-    [method, (url, handler) => { routes[`${method} ${url}`] = handler; }])), { rootDir: root });
+    [method, (url, handler) => { routes[`${method} ${url}`] = handler; }])), { rootDir: root, divi: true });
   /** Send a root-attribute request through the middleware. */
   const request = async (method, route, body) => {
     let payload;
@@ -112,7 +154,7 @@ test('root active state moves story titles transactionally and restores them on 
   fs.writeFileSync(attrsPath, JSON.stringify({ attrs: { active: 'no' } }));
   assert.match(validateAttributesFile(attrsPath)[0], /active.*boolean/);
   fs.writeFileSync(attrsPath, JSON.stringify({ attrs: { d4: false } }));
-  assert.match(validateAttributesFile(attrsPath)[0], /d4.*string/);
+  assert.match(validateAttributesFile(attrsPath, { divi: true })[0], /d4.*string/);
   fs.writeFileSync(attrsPath, JSON.stringify({ item: { label: 'Item', description: 'Item', attrs: { d4: 'shortcode' } } }));
   assert.match(validateAttributesFile(attrsPath)[0], /Unknown.*d4/);
   fs.writeFileSync(attrsPath, JSON.stringify({ item: { label: 'Item', description: 'Item', attrs: { active: false } } }));
@@ -206,6 +248,58 @@ test('conditional style metadata validates before saving and preserves reference
   assert.equal((await request('delete', { key: 'variant' })).status, 200);
   fs.writeFileSync(file, JSON.stringify({ attrs: { style: { color: rule } } }));
   assert.match(validateAttributesFile(file)[0], /Unknown controlling attribute/);
+});
+
+test('grouped classname and style metadata validates saves and preserves component/project references', async (t) => {
+  const { registerAttributesMiddleware } = await import('../src/utils/attributesApi.js');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-class-groups-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'src/components/card');
+  const file = path.join(dir, 'attributes.json');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(root, 'attributes.json'), JSON.stringify({ mode: 'wide' }));
+  const mode = { label: 'Mode', description: 'Card mode', type: 'string' };
+  const rule = { all: [
+    { attr: 'mode', notWhen: 'custom' }, { attr: 'project.mode', source: 'project', when: 'wide' },
+  ], class: 'matched' };
+  const style = { opacity: { all: rule.all, value: 0 } };
+  fs.writeFileSync(file, JSON.stringify({ mode, theme: { label: 'Theme', description: 'Theme' } }));
+  const routes = {};
+  registerAttributesMiddleware(Object.fromEntries(['get', 'post', 'put', 'delete'].map((method) =>
+    [method, (url, handler) => { routes[`${method} ${url}`] = handler; }])), { rootDir: root });
+  /** Submit grouped metadata through the actual save/delete middleware. */
+  const request = async (method, body) => {
+    let payload;
+    const response = { setHeader() {}, end(value) { payload = JSON.parse(value); } };
+    await routes[`${method} /__caweb/attributes`](Readable.from([JSON.stringify({ componentDir: dir, ...body })]), response);
+    return { status: response.statusCode, payload };
+  };
+  assert.equal((await request('post', { rootAttrs: { classnames: [{ attr: 'theme', ...rule }], style } })).status, 200);
+  assert.equal((await request('post', { key: 'theme', previousKey: 'theme',
+    definition: { label: 'Theme', description: 'Theme', attrs: { classnames: [rule], style } } })).status, 200);
+  assert.deepEqual(validateAttributesFile(file, { rootDir: root }), []);
+  const before = fs.readFileSync(file, 'utf8');
+  assert.equal((await request('delete', { key: 'mode' })).status, 400);
+  assert.equal((await request('post', { rootAttrs: { classnames: [{ attr: 'theme', all: [], class: 'invalid' }] } })).status, 400);
+  assert.equal((await request('post', { rootAttrs: { style: { opacity: { all: [], value: 0 } } } })).status, 400);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  const renamed = await request('post', { previousKey: 'mode', key: 'variant', definition: mode });
+  assert.equal(renamed.status, 200);
+  for (const attrs of [renamed.payload.attributes.attrs, renamed.payload.attributes.theme.attrs]) {
+    assert.deepEqual(attrs.classnames[0].all, [
+      { attr: 'variant', notWhen: 'custom' }, rule.all[1],
+    ]);
+    assert.deepEqual(attrs.style.opacity.all, attrs.classnames[0].all);
+  }
+  assert.deepEqual(validateAttributesFile(file, { rootDir: root }), []);
+  assert.equal((await request('delete', { key: 'variant' })).status, 400);
+  const renamedStyle = renamed.payload.attributes.attrs.style;
+  assert.equal((await request('post', { rootAttrs: { style: renamedStyle } })).status, 200);
+  assert.equal((await request('post', { key: 'theme', previousKey: 'theme',
+    definition: { label: 'Theme', description: 'Theme', attrs: { style: renamedStyle } } })).status, 200);
+  const blocked = await request('delete', { key: 'variant' });
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.payload.error, /Remove style rules/);
 });
 
 test('attribute builder marks all three inputs as required', async () => {

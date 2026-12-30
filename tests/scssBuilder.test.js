@@ -7,8 +7,72 @@ import test from 'node:test';
 import * as sass from 'sass';
 import { viteFinal } from '../src/vite.js';
 import { addNestedRule, addRule, parseStyles, removeRule, updateRule, validateSelector } from '../src/addons/scss-builder/model.js';
-import { compilePreview, registerScssMiddleware } from '@caweb/storybook/utils/scssApi.js';
+import { compilePreview, registerScssMiddleware } from '../src/utils/scssApi.js';
 import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
+
+test('story changes load only a matching or explicitly configured SCSS directory', async () => {
+  const { parseAsync } = await import('@babel/core');
+  const formSource = fs.readFileSync(new URL('../src/addons/attribute-builder/formModel.js', import.meta.url), 'utf8');
+  const config = fs.readFileSync(new URL('../src/addons/attribute-builder/builder.json', import.meta.url), 'utf8');
+  const moduleSource = formSource.replace("import builderConfig from './builder.json';", `const builderConfig = ${config};`)
+    .replace("'../../utils/interpolation.js'", JSON.stringify(new URL('../src/utils/interpolation.js', import.meta.url).href));
+  const { guessDirFromTitle } = await import(`data:text/javascript,${encodeURIComponent(moduleSource)}`);
+  const source = fs.readFileSync(new URL('../src/addons/scss-builder/index.jsx', import.meta.url), 'utf8');
+  const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
+  const panel = ast.program.body.find((node) => node.type === 'FunctionDeclaration' && node.id.name === 'ScssBuilderPanel');
+  const targetDir = panel.body.body.flatMap((node) => node.declarations || [])
+    .find((declaration) => declaration.id.name === 'targetDir')?.init;
+  assert.ok(targetDir, 'SCSS target directory must be derived from story metadata');
+  const resolveTargetDir = Function('attributeTarget', 'storyTitle', 'guessDirFromTitle',
+    `return ${source.slice(targetDir.start, targetDir.end)};`);
+  const effect = panel.body.body.find((node) => node.type === 'ExpressionStatement' &&
+    node.expression.type === 'CallExpression' && node.expression.callee.name === 'useEffect' &&
+    source.slice(node.start, node.end).includes('setComponentDir(dir)'));
+  assert.ok(effect, 'SCSS directory selection effect must exist');
+  const runEffect = Function(
+    'useEffect', 'storyTitle', 'storyId', 'targetDir', 'setComponentDir', 'setLoadedDir',
+    'setSource', 'setSaved', 'setRevision', 'setSelected', 'setBusy', 'setStatus', 'load', 'loadSequence',
+    source.slice(effect.start, effect.end),
+  );
+  const previous = globalThis.__CAWEB_STORYBOOK_OPTIONS__;
+  try {
+    for (const [title, options, expected, target] of [
+      ['Settings', undefined, ''],
+      ['Typography/Color Schemes', undefined, ''],
+      ['Components/Deprecated/Card', undefined, 'src/components/card'],
+      ['Semantics/Header/Navigation', undefined, 'src/semantics/header/navigation'],
+      ['Settings', { defaultDirs: { scss: 'src/components/panel' } }, 'src/components/panel'],
+      ['Components/Card', undefined, 'src/components/other', { scope: 'component', componentDir: 'src/components/other' }],
+    ]) {
+      globalThis.__CAWEB_STORYBOOK_OPTIONS__ = options;
+      const updates = {};
+      const loads = [];
+      const sequence = { current: 1 };
+      let cleanup;
+      const directory = resolveTargetDir(target, title, guessDirFromTitle);
+      runEffect(
+        (callback) => { cleanup = callback(); }, title, 'story', directory,
+        (value) => { updates.directory = value; }, (value) => { updates.loaded = value; },
+        (value) => { updates.source = value; }, (value) => { updates.saved = value; },
+        (value) => { updates.revision = value; }, (value) => { updates.selected = value; },
+        (value) => { updates.busy = value; }, (value) => { updates.status = value; },
+        (dir) => loads.push(dir), sequence,
+      );
+      assert.equal(updates.directory, expected, title);
+      assert.deepEqual(loads, expected ? [expected] : [], title);
+      assert.deepEqual([updates.loaded, updates.source, updates.saved, updates.revision, updates.selected], ['', '', '', '', -1]);
+      if (!expected) {
+        assert.equal(updates.busy, false);
+        assert.match(updates.status, /Enter a directory and select Load/);
+      }
+      cleanup();
+      assert.equal(sequence.current, 2);
+    }
+  } finally {
+    if (previous === undefined) delete globalThis.__CAWEB_STORYBOOK_OPTIONS__;
+    else globalThis.__CAWEB_STORYBOOK_OPTIONS__ = previous;
+  }
+});
 
 test('selector validation rejects malformed syntax before structured changes and preserves supported SCSS selectors', () => {
   const source = '.card { color: red; }';
@@ -247,7 +311,7 @@ test('nested additions support deeper parents and mark unmarked at-rule sections
 test('output pane and declaration rows adapt to wide and narrow panels', async () => {
   const { parseAsync, transformAsync } = await import('@babel/core');
   const React = await import('react');
-  const styles = await import('@caweb/storybook/addons/scss-builder/styles.js');
+  const styles = await import('../src/addons/scss-builder/styles.js');
   const config = JSON.parse(fs.readFileSync(new URL('../src/addons/scss-builder/builder.json', import.meta.url), 'utf8'));
   const source = fs.readFileSync(new URL('../src/addons/scss-builder/index.jsx', import.meta.url), 'utf8');
   const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
@@ -269,12 +333,13 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
   };
   for (const isWide of [true, false]) {
     const draft = '.card { color: red; }';
-    const state = [isWide, 'src/components/other', 'src/components/card', draft, draft, 'revision', '', '', true, false, -1, '.new', [{ property: 'display', value: 'grid' }], false];
+    const state = [isWide, 'src/components/other', 'src/components/card', draft, draft, 'revision', '', '', false, -1, '.new', [{ property: 'display', value: 'grid' }], false];
     const updates = [];
     let index = 0;
     const dependencies = {
       React,
       useStorybookApi: () => ({ getCurrentStoryData: () => ({ id: 'card', title: 'Components/Card' }) }),
+      guessDirFromTitle: () => 'src/components/card',
       addons: { getElements: () => ({}) },
       types: { PANEL: 'panel' },
       useRef: () => ({ current: null }),
@@ -299,11 +364,19 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
       'useEffect', 'parsed', 'selected', 'editing', 'setSelector', 'setDeclarations', 'setSelected', 'setEditing',
       source.slice(selectionEffect.start, selectionEffect.end),
     )(
-      (callback) => callback(), { rules: parseStyles(state[3]) }, state[10], state[13],
-      (value) => { updates[11] = value; }, (value) => { updates[12] = value; },
-      (value) => { updates[10] = value; }, (value) => { updates[13] = value; },
+      (callback) => callback(), { rules: parseStyles(state[3]) }, state[9], state[12],
+      (value) => { updates[10] = value; }, (value) => { updates[11] = value; },
+      (value) => { updates[9] = value; }, (value) => { updates[12] = value; },
     );
-    const tree = Panel();
+    const tree = Panel({});
+    const toolbar = find(tree, (element) => element.type === 'div' && element.props.style === styles.componentToolbarStyle);
+    assert.equal(toolbar.props.style.alignItems, 'flex-end');
+    assert.ok(find(toolbar, (element) => element.type === 'input' && element.props.value === 'src/components/other'));
+    const toolbarActions = find(toolbar, (element) => element.type === 'div' && element.props.style === styles.componentActionsStyle);
+    for (const label of ['Load', 'Save', 'Discard']) {
+      assert.ok(find(toolbarActions, (element) => element.type === 'button' && element.props.children === label));
+    }
+    assert.equal(find(toolbar, (element) => element.type === 'input' && element.props.type === 'checkbox'), null);
     const panes = find(tree, (element) => element.type === 'div' && element.props.style?.flexDirection === (isWide ? 'row' : 'column'));
     assert.ok(panes);
     assert.equal(panes.props.style.alignItems, 'start');
@@ -328,28 +401,28 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
     const important = find(actions, (element) => element.type === 'input' && element.props.type === 'checkbox');
     assert.equal(important.props.checked, false);
     important.props.onChange({ target: { checked: true } });
-    assert.deepEqual(updates[12](state[12]), [{ property: 'display', value: 'grid', important: true }]);
+    assert.deepEqual(updates[11](state[11]), [{ property: 'display', value: 'grid', important: true }]);
     find(actions, (element) => element.type === 'button' && element.props['aria-label'] === 'Remove declaration 1')
       .props.onClick();
-    assert.deepEqual(updates[12](state[12]), []);
+    assert.deepEqual(updates[11](state[11]), []);
     find(tree, (element) => element.type === 'button' && element.props.children === 'Add rule').props.onClick();
     assert.match(updates[3], /scss-docs-start caweb-card-new\n\/\/ Styles for \.new\.\n\.new/);
     assert.doesNotMatch(updates[3], /caweb-other|caweb-scss-builder/);
-    assert.equal(updates[10], 1);
+    assert.equal(updates[9], 1);
     assert.equal(updates[6], 'Rule updated in the SCSS draft.');
-    state[10] = 0;
-    state[11] = '.card .title';
-    state[13] = true;
+    state[9] = 0;
+    state[10] = '.card .title';
+    state[12] = true;
     index = 0;
-    const editing = Panel();
+    const editing = Panel({});
     find(editing, (element) => element.type === 'button' && element.props.children === 'Apply rule').props.onClick();
-    assert.equal(updates[10], 1, 'Keep the edited declaration rule selected after adding a nesting wrapper');
+    assert.equal(updates[9], 1, 'Keep the edited declaration rule selected after adding a nesting wrapper');
     assert.match(updates[3], /scss-docs-start caweb-card-title\n\/\/ Styles for \.card\.\n\.card \{\n  \/\/ Styles for \.title\.\n  \.title/);
-    state[11] = '';
-    state[12] = [];
-    state[13] = false;
+    state[10] = '';
+    state[11] = [];
+    state[12] = false;
     index = 0;
-    const parent = Panel();
+    const parent = Panel({});
     const block = find(parent, (element) => element.type === 'textarea' && element.props['aria-label'] === 'Selected rule SCSS');
     assert.equal(block.props.readOnly, true);
     assert.equal(block.props.value, draft);
@@ -359,51 +432,51 @@ test('output pane and declaration rows adapt to wide and narrow panels', async (
     assert.equal(find(parent, (element) => element.type === 'div' && element.props.style === styles.rowStyle), null);
     assert.equal(find(parent, (element) => element.type === 'button' && element.props.children === 'Add nested rule').props.disabled, true);
     find(parent, (element) => element.type === 'button' && element.props.children === 'Edit selected rule').props.onClick();
-    assert.equal(updates[13], true);
-    state[13] = true;
+    assert.equal(updates[12], true);
+    state[12] = true;
     synchronizeSelection();
-    assert.equal(updates[11], '.card');
-    assert.deepEqual(updates[12], parseStyles(draft)[0].declarations);
+    assert.equal(updates[10], '.card');
+    assert.deepEqual(updates[11], parseStyles(draft)[0].declarations);
     index = 0;
-    const editMode = Panel();
+    const editMode = Panel({});
     find(editMode, (element) => element.type === 'button' && element.props.children === 'Back to adding nested rules').props.onClick();
-    assert.equal(updates[13], false);
-    state[13] = false;
+    assert.equal(updates[12], false);
+    state[12] = false;
     synchronizeSelection();
-    assert.equal(updates[11], '');
-    assert.deepEqual(updates[12], []);
+    assert.equal(updates[10], '');
+    assert.deepEqual(updates[11], []);
     find(parent, (element) => element.type === 'select').props.onChange({ target: { value: '0' } });
-    assert.equal(updates[10], 0);
-    assert.equal(updates[11], '');
-    assert.deepEqual(updates[12], []);
-    assert.equal(updates[13], false);
-    state[11] = '.title';
-    state[12] = [{ property: 'color', value: 'blue' }];
-    updates[10] = undefined;
+    assert.equal(updates[9], 0);
+    assert.equal(updates[10], '');
+    assert.deepEqual(updates[11], []);
+    assert.equal(updates[12], false);
+    state[10] = '.title';
+    state[11] = [{ property: 'color', value: 'blue' }];
+    updates[9] = undefined;
     index = 0;
-    const nesting = Panel();
+    const nesting = Panel({});
     find(nesting, (element) => element.type === 'button' && element.props.children === 'Add nested rule').props.onClick();
-    assert.equal(updates[10], undefined, 'Keep the parent selected when adding a child');
+    assert.equal(updates[9], undefined, 'Keep the parent selected when adding a child');
     assert.equal(updates[6], 'Nested rule added to the SCSS draft.');
     assert.equal(sass.compileString(updates[3]).css,
       sass.compileString('.card { color: red; .title { color: blue; } }').css);
     state[3] = updates[3];
     synchronizeSelection();
-    assert.equal(updates[11], '', 'Clear the nested selector after adding a child');
-    assert.deepEqual(updates[12], [], 'Clear child declarations without changing the parent');
+    assert.equal(updates[10], '', 'Clear the nested selector after adding a child');
+    assert.deepEqual(updates[11], [], 'Clear child declarations without changing the parent');
     for (const mode of ['new', 'nested', 'edit']) {
-      state[10] = mode === 'new' ? -1 : 0;
-      state[13] = mode === 'edit';
-      state[11] = '.title >';
+      state[9] = mode === 'new' ? -1 : 0;
+      state[12] = mode === 'edit';
+      state[10] = '.title >';
       index = 0;
-      const invalid = Panel();
+      const invalid = Panel({});
       const action = mode === 'new' ? 'Add rule' : mode === 'edit' ? 'Apply rule' : 'Add nested rule';
       assert.equal(find(invalid, (element) => element.type === 'button' && element.props.children === action).props.disabled, true);
       assert.equal(find(invalid, (element) => element.type === 'input' && element.props.value === '.title >').props['aria-invalid'], true);
       assert.match(find(invalid, (element) => element.props.role === 'alert').props.children, /trailing combinators/);
-      state[11] = '.title';
+      state[10] = '.title';
       index = 0;
-      const corrected = Panel();
+      const corrected = Panel({});
       assert.equal(find(corrected, (element) => element.type === 'button' && element.props.children === action).props.disabled, false);
       assert.equal(find(corrected, (element) => element.props.role === 'alert'), null);
     }
@@ -444,6 +517,43 @@ test('live preview resolves draft assets relative to their Sass source', async (
   });
   assert.ok(css.includes(encodeURIComponent(path.join(path.dirname(target), 'image.png'))));
   assert.match(css, /#icon/);
+});
+
+test('live preview appends a draft when the selected entry does not include its component', async (t) => {
+  const { root, target, entry } = fixture(t);
+  fs.writeFileSync(entry, '$tone: blue;\n.other { color: black; }\n');
+  const css = await compilePreview({ entry, target, source: '.card { color: $tone; }', loadPaths: [root] });
+  assert.match(css, /\.card\s*\{\s*color: blue;/);
+  assert.match(css, /\.other\s*\{\s*color: black;/);
+  assert.doesNotMatch(css, /color: red/);
+});
+
+test('middleware compiles drafts with an allowed selected palette and rejects other entries', async (t) => {
+  const { root, components, component, entry } = fixture(t);
+  const themes = path.join(root, 'themes');
+  fs.mkdirSync(themes);
+  fs.writeFileSync(path.join(themes, 'blue.scss'), '$tone: blue;\n@import "@src/index";\n');
+  fs.symlinkSync(entry, path.join(themes, 'linked.scss'));
+  const routes = {};
+  const router = Object.fromEntries(['get', 'post', 'put'].map((method) =>
+    [method, (url, handler) => { routes[`${method} ${url}`] = handler; }]));
+  registerScssMiddleware(router, { rootDir: root, roots: [components], entry, srcDir: root,
+    loadPaths: [root], scssPreviewRoots: [themes] });
+  const call = async (previewEntry) => {
+    const req = Readable.from([JSON.stringify({ componentDir: component, entry: previewEntry,
+      source: '.card { color: $tone; }' })]);
+    let response;
+    const res = { setHeader() {}, end(value) { response = JSON.parse(value); } };
+    await routes['post /__caweb/scss/preview'](req, res);
+    return { status: res.statusCode, body: response };
+  };
+  const result = await call('themes/blue.scss');
+  assert.equal(result.status, 200);
+  assert.match(result.body.css, /\.card\s*\{\s*color: blue;/);
+  assert.doesNotMatch(result.body.css, /color: red/);
+  assert.equal((await call('index.scss')).status, 403);
+  assert.equal((await call('themes/linked.scss')).status, 403);
+  assert.equal((await call('../outside.scss')).status, 403);
 });
 
 test('middleware rejects stale saves and escaping symlinks and writes only the requested stylesheet', async (t) => {
@@ -552,12 +662,16 @@ test('SCSS Builder sends unsaved previews with their stylesheet identity and res
   let cleanup;
   const requests = [];
   const errors = [];
+  const entries = [];
+  let changes = 0;
   const preview = { css: '.card { color: blue; }', stylesheet: 'src/components/card/styles.scss' };
   const dependencies = {
     useEffect: (callback) => { cleanup = callback(); },
     addons: { getChannel: () => channel }, owners: new Map(), owner: { current: 'owner' },
-    storyId: 'story', dirty: true, live: true, parsed: { error: '' },
-    source: '.card { color: blue; }', loadedDir: 'src/components/card',
+    storyId: 'story', dirty: true, parsed: { error: '' },
+    source: '.card { color: blue; }', loadedDir: 'src/components/card', previewEntry: '', previewRevision: 0,
+    setPreviewEntry: (entry) => entries.push(entry),
+    setPreviewRevision: (update) => { changes = update(changes); },
     config: { previewDelayMs: 0 }, setPreviewError: (error) => errors.push(error),
     setTimeout: (callback) => { timer = callback; return 1; }, clearTimeout() {},
     request: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return preview; },
@@ -567,16 +681,20 @@ test('SCSS Builder sends unsaved previews with their stylesheet identity and res
   assert.equal(events.length, 0);
   await timer();
   assert.deepEqual(requests, [{ url: '/__caweb/scss/preview', body: {
-    componentDir: 'src/components/card', source: '.card { color: blue; }',
+    componentDir: 'src/components/card', source: '.card { color: blue; }', entry: '',
   } }]);
-  assert.deepEqual(events, [{ storyId: 'story', ownerId: 'owner', ...preview }]);
+  assert.deepEqual(events, [{ storyId: 'story', ownerId: 'owner', ...preview, entry: '' }]);
   channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: 'story' });
   assert.equal(events.length, 2);
   assert.deepEqual(events[1], events[0]);
+  channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: 'story', entry: 'src/styles/colorschemes/delta.scss', changed: true });
+  assert.deepEqual(entries, ['src/styles/colorschemes/delta.scss']);
+  channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: 'story', entry: '', changed: true });
+  assert.equal(changes, 1);
   cleanup();
   channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: 'story' });
   assert.equal(events.length, 2);
-  assert.deepEqual(errors, ['']);
+  assert.deepEqual(errors, ['', '']);
 });
 
 test('live preview disables duplicate component styles, survives HMR, and restores media without clearing other owners', async () => {
@@ -588,11 +706,13 @@ test('live preview disables duplicate component styles, survives HMR, and restor
     babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
   });
   const handlers = new Map();
+  const readyEvents = [];
   const channel = {
     on(name, fn) { if (!handlers.has(name)) handlers.set(name, new Set()); handlers.get(name).add(fn); },
     off(name, fn) { handlers.get(name)?.delete(fn); },
     emit(name, value) {
       if (name === SCSS_PREVIEW_CLEAR_EVENT && value.error) errors.push(value.error);
+      if (name === SCSS_PREVIEW_READY_EVENT && !value.request) readyEvents.push(value);
       handlers.get(name)?.forEach((fn) => fn(value));
     },
   };
@@ -606,6 +726,7 @@ test('live preview disables duplicate component styles, survives HMR, and restor
     get lastElementChild() { return this.children.at(-1); },
   };
   const makeStyle = (attributes = {}) => ({
+    nodeType: 1,
     attributes: new Map(Object.entries(attributes)),
     getAttribute(name) { return this.attributes.get(name) ?? null; },
     hasAttribute(name) { return this.attributes.has(name); },
@@ -613,7 +734,7 @@ test('live preview disables duplicate component styles, survives HMR, and restor
     removeAttribute(name) { this.attributes.delete(name); },
     remove() { head.children = head.children.filter((node) => node !== this); this.removed = true; },
   });
-  const original = makeStyle({ 'data-caweb-main-styles': 'true' });
+  const original = makeStyle({ 'data-caweb-main-styles': 'true', 'data-caweb-scss-entry': 'themes/default.scss' });
   const imported = makeStyle({ 'data-caweb-main-styles': 'true', media: 'screen' });
   const viteMain = makeStyle({ 'data-vite-dev-id': '/src/styles/index.scss' });
   const component = makeStyle({ 'data-caweb-stylesheet': 'src/components/card/styles.scss' });
@@ -624,7 +745,8 @@ test('live preview disables duplicate component styles, survives HMR, and restor
   for (const node of [original, imported, viteMain, component, viteComponent, other, viteOther]) head.append(node);
   const document = {
     head,
-    querySelectorAll() { return head.children.filter((node) =>
+    querySelectorAll(selector) { return head.children.filter((node) => selector === 'style[data-caweb-scss-entry]'
+      ? node.hasAttribute('data-caweb-scss-entry') :
       node.hasAttribute('data-caweb-main-styles') || node.hasAttribute('data-caweb-stylesheet') ||
       node.hasAttribute('data-vite-dev-id')); },
     createElement() { return makeStyle(); },
@@ -633,7 +755,11 @@ test('live preview disables duplicate component styles, survives HMR, and restor
   let disconnected = false;
   class MutationObserver {
     constructor(callback) { observer = callback; }
-    observe(target, options) { assert.equal(target, head); assert.deepEqual(options, { childList: true }); }
+    observe(target, options) {
+      assert.equal(target, head);
+      assert.deepEqual(options, { childList: true, subtree: true, attributes: true,
+        attributeFilter: ['data-caweb-scss-entry'] });
+    }
     disconnect() { disconnected = true; }
   }
   let cleanup;
@@ -644,6 +770,20 @@ test('live preview disables duplicate component styles, survives HMR, and restor
     { location: { href: 'http://localhost:6006/iframe.html' } }, MutationObserver,
     SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT);
   decorator(() => null, { id: 'story' });
+  assert.equal(readyEvents.at(-1).entry, 'themes/default.scss');
+  channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: 'story', request: true });
+  assert.equal(readyEvents.at(-1).changed, false);
+  const selected = makeStyle({ 'data-caweb-main-styles': 'true', 'data-caweb-scss-entry': 'themes/other.scss' });
+  head.append(selected);
+  observer([{ target: head, addedNodes: [selected], removedNodes: [] }]);
+  assert.equal(readyEvents.at(-1).entry, 'themes/other.scss');
+  assert.equal(readyEvents.at(-1).changed, true);
+  channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'story', ownerId: 'owner', entry: 'themes/default.scss',
+    css: '.stale {}', stylesheet: 'src/components/card/styles.scss' });
+  assert.equal(head.children.some((node) => node.hasAttribute('data-caweb-scss-preview')), false);
+  selected.remove();
+  observer([{ target: head, addedNodes: [], removedNodes: [selected] }]);
+  assert.equal(readyEvents.at(-1).entry, 'themes/default.scss');
   channel.emit(SCSS_PREVIEW_EVENT, { storyId: 'story', ownerId: 'owner', css: '.card { color: blue; }',
     stylesheet: 'src/components/card/styles.scss' });
   const style = head.lastElementChild;
@@ -658,7 +798,7 @@ test('live preview disables duplicate component styles, survives HMR, and restor
   assert.equal(style.textContent, '.card { color: blue; }');
   const replacement = makeStyle({ 'data-caweb-stylesheet': 'src/components/card/styles.scss' });
   head.append(replacement);
-  observer();
+  observer([]);
   assert.equal(replacement.getAttribute('media'), 'not all');
   assert.equal(head.lastElementChild, style);
   channel.emit(SCSS_PREVIEW_CLEAR_EVENT, { storyId: 'story', ownerId: 'other' });

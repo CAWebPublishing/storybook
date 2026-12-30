@@ -3,17 +3,12 @@ import { addons, useArgs, useEffect, useState } from 'storybook/preview-api';
 
 import { elementBuilderPreviewDecorator } from './addons/element-builder/livePreviewDecorator.jsx';
 import { scssBuilderPreviewDecorator } from './addons/scss-builder/livePreviewDecorator.jsx';
-import { CONTROLS_PREVIEW_EVENT, CONTROLS_PREVIEW_READY_EVENT } from './addons/shared/events.js';
-import { applyPriorityOrder } from './utils/buildArgTypes.js';
+import { CONTROLS_PREVIEW_EVENT, CONTROLS_PREVIEW_READY_EVENT, NESTED_CONTROLS_EVENT, NESTED_CONTROLS_READY_EVENT } from './addons/shared/events.js';
+import { applyPriorityOrder, PROJECT_CONDITION_GLOBAL } from './utils/buildArgTypes.js';
+import { matchesArrayControlCondition, parseArrayConditionMirror } from './utils/includesMirror.js';
 
 
 const argTypesByStoryId = new Map();
-
-/** Match a selected item represented either as a string or platform object. */
-const matchesItem = (item, expected) =>
-  typeof item === 'string'
-    ? item === expected
-    : Boolean(item && typeof item === 'object' && item.platform === expected);
 
 /** Validate configured URL controls and return errors keyed by control name. */
 const getValidationErrors = (args = {}, argTypes = {}, validateHref) => {
@@ -53,7 +48,7 @@ const getValidationErrors = (args = {}, argTypes = {}, validateHref) => {
   return errors;
 };
 
-/** Keep generated `includes` controls in sync with their source array args. */
+/** Keep hidden array condition Controls in sync with their source args. */
 const syncIncludesDecorator = (Story) => {
   const [args, updateArgs] = useArgs();
 
@@ -61,15 +56,12 @@ const syncIncludesDecorator = (Story) => {
     const updates = {};
 
     Object.keys(args).forEach((key) => {
-      const match = key.match(/^__(.+)_includes_(.+)$/);
-      if (!match) {
+      const rule = parseArrayConditionMirror(key);
+      if (!rule) {
         return;
       }
 
-      const [, sourceArg, expectedItem] = match;
-      const arr = args[sourceArg];
-      const hasItem =
-        Array.isArray(arr) && arr.some((item) => matchesItem(item, expectedItem));
+      const hasItem = matchesArrayControlCondition(rule, args[rule.arg]);
 
       if (Boolean(args[key]) !== hasItem) {
         updates[key] = hasItem;
@@ -104,14 +96,26 @@ export function createValidationDecorator(validateHref) {
   return (Story, context) => {
     const [args] = useArgs();
     const [draft, setDraft] = useState(null);
+    const [nested, setNested] = useState(null);
 
     useEffect(() => observeControlsPreview(addons.getChannel(), context.id, (argTypes) => {
       setDraft({ storyId: context.id, argTypes });
     }), [context.id]);
 
     useEffect(() => {
-      const storyArgTypes = (draft?.storyId === context.id && draft.argTypes) ||
+      const channel = addons.getChannel();
+      const receive = (payload) => {
+        if (payload?.storyId === context.id) setNested(payload);
+      };
+      channel.on(NESTED_CONTROLS_EVENT, receive);
+      channel.emit(NESTED_CONTROLS_READY_EVENT, { storyId: context.id });
+      return () => channel.off(NESTED_CONTROLS_EVENT, receive);
+    }, [context.id]);
+
+    useEffect(() => {
+      const original = (draft?.storyId === context.id && draft.argTypes) ||
         argTypesByStoryId.get(context.id) || {};
+      const storyArgTypes = { ...original, ...(nested?.storyId === context.id ? nested.argTypes : {}) };
       const errors = getValidationErrors(args, storyArgTypes, validateHref);
       try {
         window.parent.__CAWEB_CONTROL_ERRORS__ = errors;
@@ -121,13 +125,14 @@ export function createValidationDecorator(validateHref) {
         // A cross-origin embedding page cannot receive validation markers from the preview iframe.
         console.warn('Control validation cannot access a cross-origin parent frame.', error);
       }
-    }, [args, context.id, draft]);
+    }, [args, context.id, draft, nested]);
 
     return <Story />;
   };
 }
 
 export default {
+  initialGlobals: { [PROJECT_CONDITION_GLOBAL]: true },
   parameters: {
     layout: 'fullscreen',
     controls: {

@@ -1,8 +1,11 @@
 // .storybook/addons/element-builder/treeModel.js
-import { collectClassnameExpressions, conditionExpression, evaluateClassnames, matchesCondition } from '../../utils/classnameRules.js';
-import { EMPTY_STYLE_REF_EXPRESSION, INTERPOLATION_RE, interpolateWithArgs, interpolatedTextExpression, reactStyleObject, styleObjectExpression } from '../../utils/interpolation.js';
+import { collectClassnameExpressions, evaluateClassnames } from '../../utils/classnameRules.js';
+import { conditionRules, matchesVisibility, visibilityExpression } from '../../utils/conditions.js';
+import { EMPTY_STYLE_REF_EXPRESSION, INTERPOLATION_RE, SINGLE_INTERPOLATION_RE, bindingExpression, bindingValue, interpolateWithArgs, interpolatedTextExpression, projectAttribute, reactStyleObject, styleObjectExpression } from '../../utils/interpolation.js';
 import { boundTagExpression, getMetadataBindingKey, resolveTagName, validateHtmlAttrName } from './enforcement.js';
 import { hasInnerText, innerTextPosition, withInnerText } from '../../utils/elementContent.js';
+import { nestedHtmlBindings, nestedPrefix, nestedProjectValues } from '../../utils/nestedComponents.js';
+import { itemContent, itemField, repeatItems, repeatProjectItems, scopedValue } from '../../utils/itemBindings.js';
 
 export { interpolateWithArgs, interpolatedTextExpression } from '../../utils/interpolation.js';
 export { RESERVED_HTML_ATTRS, resolveTagName, validateHtmlAttrName, previewableElements } from './enforcement.js';
@@ -42,10 +45,11 @@ const REACT_ATTR_MAP = {
   usemap: 'useMap',
 };
 
-const SINGLE_INTERPOLATION_RE = /^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;
-
 /** Return which conditional operator is configured on a class rule. */
 export function getClassRuleOperator(rule) {
+  if (Object.hasOwn(rule, 'isEmpty')) return 'isEmpty';
+  if (Object.hasOwn(rule, 'isNotEmpty')) return 'isNotEmpty';
+  if (Object.hasOwn(rule, 'includes')) return 'includes';
   const hasWhen = Object.hasOwn(rule, 'when');
   const hasNotWhen = Object.hasOwn(rule, 'notWhen');
   return hasWhen && hasNotWhen ? 'both' : hasWhen ? 'when' : hasNotWhen ? 'notWhen' : '';
@@ -53,11 +57,20 @@ export function getClassRuleOperator(rule) {
 
 /** Switch a class rule's comparison operator while preserving its current value. */
 export function setClassRuleOperator(rule, operator) {
-  const { when, notWhen, ...rest } = rule;
-  return {
-    ...rest,
-    [operator]: operator === 'when' ? (when ?? notWhen ?? '') : (notWhen ?? when ?? ''),
-  };
+  const { when, notWhen, isEmpty, isNotEmpty, includes, ...rest } = rule;
+  if (operator === 'isEmpty' || operator === 'isNotEmpty') return { ...rest, [operator]: true };
+  return { ...rest, [operator]: (operator === 'when' ? when : operator === 'notWhen' ? notWhen : includes) ??
+    when ?? notWhen ?? includes ?? '' };
+}
+
+/** Identify the operator configured on an element visibility rule. */
+export function getVisibilityOperator(rule) {
+  return getClassRuleOperator(rule);
+}
+
+/** Switch visibility operators without retaining incompatible conditions. */
+export function setVisibilityOperator(rule, operator) {
+  return setClassRuleOperator(rule, operator);
 }
 
 /** Create a client-side identifier for a newly added element node. */
@@ -216,7 +229,7 @@ export function moveSibling(nodes, targetId, offset) {
     const copy = [...nodes];
     const [moved] = copy.splice(idx, 1);
     const neighbor = nodes[nextIdx];
-    if (!VOID_TAGS.has(neighbor.tag)) {
+    if (!neighbor.component && !VOID_TAGS.has(neighbor.tag)) {
       const children = [...(neighbor.children || [])];
       children.splice(offset < 0 ? children.length : 0, 0, moved);
       copy[copy.findIndex((node) => node.id === neighbor.id)] = withMovedChildren(neighbor, children, offset);
@@ -288,17 +301,22 @@ function toReactAttrName(name) {
 }
 
 /** Resolve custom HTML attributes and interpolate their values from Storybook args. */
-export function resolveLiveHtmlAttrs(htmlAttrs = {}, args = {}) {
+export function resolveLiveHtmlAttrs(htmlAttrs = {}, args = {}, project = {}) {
   const props = {};
-  for (const [rawName, rawVal] of Object.entries(htmlAttrs)) {
+  for (const [rawName, rawValue] of Object.entries(htmlAttrs)) {
+    let rawVal = rawValue;
     const name = rawName.trim();
     if (!name || validateHtmlAttrName(name)) continue;
+    if (rawVal && typeof rawVal === 'object') {
+      if (!matchesVisibility(rawVal, args, project)) continue;
+      rawVal = rawVal.value;
+    }
     const lower = name.toLowerCase();
     const stringValue = String(rawVal ?? '');
     const singleMatch = stringValue.trim().match(SINGLE_INTERPOLATION_RE);
-    let value = typeof rawVal === 'string' ? interpolateWithArgs(rawVal, args) : rawVal ?? '';
+    let value = typeof rawVal === 'string' ? interpolateWithArgs(rawVal, args, project) : rawVal ?? '';
     if (BOOLEAN_HTML_ATTRS.has(lower)) {
-      if (singleMatch) value = Boolean(args[singleMatch[1]]);
+      if (singleMatch) value = Boolean(bindingValue(singleMatch[1], args, project));
       else if (typeof value !== 'boolean') {
         const normalized = String(value).trim().toLowerCase();
         if (normalized === '' || normalized === 'true') value = true;
@@ -311,15 +329,21 @@ export function resolveLiveHtmlAttrs(htmlAttrs = {}, args = {}) {
 }
 
 /** Format one custom attribute for an HTML preview, including interpolated values. */
-function formatPreviewHtmlAttr(rawName, rawVal, args = {}) {
+function formatPreviewHtmlAttr(rawName, rawVal, args = {}, project = {}) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
   if (!name || validateHtmlAttrName(name)) return null;
+  if (rawVal && typeof rawVal === 'object') {
+    if (!matchesVisibility(rawVal, args, project)) return null;
+    rawVal = rawVal.value;
+  }
 
-  const interpolated =
-    typeof rawVal === 'string' ? interpolateWithArgs(rawVal, args) : rawVal;
+  let interpolated =
+    typeof rawVal === 'string' ? interpolateWithArgs(rawVal, args, project) : rawVal;
 
   if (BOOLEAN_HTML_ATTRS.has(lower)) {
+    const single = typeof rawVal === 'string' && rawVal.trim().match(SINGLE_INTERPOLATION_RE);
+    if (single) interpolated = Boolean(bindingValue(single[1], args, project));
     const normalized = String(interpolated ?? '').trim().toLowerCase();
     if (interpolated === false || normalized === 'false') return null;
     if (interpolated === true || normalized === '' || normalized === 'true') {
@@ -327,15 +351,22 @@ function formatPreviewHtmlAttr(rawName, rawVal, args = {}) {
     }
   }
 
-  return `${name}="${String(interpolated ?? '')}"`;
+  return `${name}="${String(interpolated ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`;
 }
 
 /** Format one custom attribute as JSX source with React-compatible naming. */
-function formatPreviewJsxHtmlAttr(rawName, rawVal) {
+function formatPreviewJsxHtmlAttr(rawName, rawVal, project) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
   if (!name || validateHtmlAttrName(name)) return null;
   const jsxName = toReactAttrName(name);
+  if (rawVal && typeof rawVal === 'object') {
+    const formatted = formatPreviewJsxHtmlAttr(name, rawVal.value, project);
+    if (!formatted) return null;
+    const value = formatted.slice(formatted.indexOf('=') + 1);
+    const expression = value.startsWith('{') ? value.slice(1, -1) : value;
+    return `${jsxName}={${visibilityExpression(rawVal, project)} ? ${expression} : undefined}`;
+  }
 
   if (BOOLEAN_HTML_ATTRS.has(lower)) {
     if (rawVal === true) return `${jsxName}={true}`;
@@ -343,7 +374,7 @@ function formatPreviewJsxHtmlAttr(rawName, rawVal) {
     const trimmed = String(rawVal ?? '').trim();
     const singleMatch = trimmed.match(SINGLE_INTERPOLATION_RE);
     if (singleMatch) {
-      return `${jsxName}={Boolean(values.${singleMatch[1]})}`;
+      return `${jsxName}={Boolean(${bindingExpression(singleMatch[1], project)})}`;
     }
     if (trimmed === '' || trimmed.toLowerCase() === 'true') {
       return `${jsxName}={true}`;
@@ -356,28 +387,24 @@ function formatPreviewJsxHtmlAttr(rawName, rawVal) {
   const strVal = String(rawVal ?? '');
   const singleMatch = strVal.trim().match(SINGLE_INTERPOLATION_RE);
   if (singleMatch) {
-    return `${jsxName}={values.${singleMatch[1]} ?? ''}`;
+    return `${jsxName}={${bindingExpression(singleMatch[1], project)}}`;
   }
   if (INTERPOLATION_RE.test(strVal)) {
     INTERPOLATION_RE.lastIndex = 0;
-    const escaped = strVal
-      .replace(/\\/g, '\\\\')
-      .replace(/`/g, '\\`')
-      .replace(/\$\{/g, '\\${')
-      .replace(INTERPOLATION_RE, (_, key) => `\${values.${key} ?? ''}`);
-    return `${jsxName}={\`${escaped}\`}`;
+    return `${jsxName}={${interpolatedTextExpression(strVal, project)}}`;
   }
   return `${jsxName}=${JSON.stringify(strVal)}`;
 }
 
 /** Resolve a node's static text and optional content binding against Storybook args. */
-export function resolvePreviewText(node, args = {}) {
-  const staticText = interpolateWithArgs(typeof node.text === 'string' ? node.text : '', args);
+export function resolvePreviewText(node, args = {}, project = {}) {
+  const staticText = interpolateWithArgs(typeof node.text === 'string' ? node.text : '', args, project);
   const bindKey = typeof node.bind === 'string' ? node.bind.trim() : '';
   if (!bindKey || !args || typeof args !== 'object') {
     return staticText;
   }
-  const argVal = args[bindKey];
+  if (itemField(bindKey)) return String(itemContent(args, bindKey, staticText));
+  const argVal = node.bindSource === 'project' ? projectAttribute(bindKey, project) : scopedValue(args, bindKey);
   const argText =
     typeof argVal === 'string' || typeof argVal === 'number'
       ? String(argVal)
@@ -386,18 +413,35 @@ export function resolvePreviewText(node, args = {}) {
 }
 
 /** Render an element tree as HTML using current values and attribute metadata. */
-export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot = true) {
+export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot = true, project = {}, references = []) {
   const safeArgs = typeof args === 'number' ? {} : args || {};
   const safeDepth = typeof args === 'number' ? args : depth;
 
   return nodes
     .map((node, index) => {
-      if (node.visibility && !matchesCondition(node.visibility, safeArgs)) return '';
+      if (node.repeat) {
+        const { repeat, ...template } = node;
+        const items = node.repeatSource === 'project' ? repeatProjectItems(project, repeat) : repeatItems(safeArgs, repeat);
+        return items.map((item) =>
+          previewHtml([template], { ...safeArgs, item }, safeDepth, attributes, isRoot && index === 0, project, references))
+          .filter(Boolean).join('\n');
+      }
+      if (node.visibility && !matchesVisibility(node.visibility, safeArgs, project)) return '';
       const indent = '  '.repeat(safeDepth);
+      if (node.component) {
+        const ref = references.find((item) => item.id === node.id);
+        if (!ref) throw new Error(`Missing nested component reference: ${node.component}`);
+        const escape = (value) => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        let bindings = escape(JSON.stringify(nestedHtmlBindings(node.bindings, project)));
+        if (Object.values(node.bindings || {}).some((binding) => typeof binding === 'object')) {
+          bindings = bindings.replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
+        }
+        return `${indent}<include src="${escape(ref.htmlPath)}" caweb-prefix="${escape(nestedPrefix(node.id))}" caweb-bindings="${bindings}"></include>`;
+      }
       const tagBindKey = typeof node.tagBind === 'string' ? node.tagBind.trim() : '';
       const resolvedTag = resolveTagName(
         node.tag,
-        tagBindKey ? safeArgs[tagBindKey] : undefined
+        tagBindKey ? (node.tagBindSource === 'project' ? projectAttribute(tagBindKey, project) : safeArgs[tagBindKey]) : undefined
       );
       const attrs = node.attrs || {};
       const parts = [];
@@ -406,9 +450,11 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
       const inheritedAttrs = attributes[metadataKey]?.attrs || {};
       const root = isRoot && index === 0;
       const classes = [
-        ...evaluateClassnames(root ? attributes.attrs?.classnames : null, safeArgs),
-        ...evaluateClassnames(attrs.classnames, safeArgs, node.classBind?.trim() || bindKey || null),
-        ...evaluateClassnames(inheritedAttrs.classnames, safeArgs, metadataKey || null),
+        ...evaluateClassnames(root ? attributes.attrs?.classnames : null, safeArgs, null, { project }),
+        ...evaluateClassnames(attrs.classnames, safeArgs, node.classBind?.trim() || bindKey || null, {
+          project, defaultSource: node.classBind?.trim() ? node.classBindSource : node.bindSource,
+        }),
+        ...evaluateClassnames(inheritedAttrs.classnames, safeArgs, metadataKey || null, { project }),
       ];
       if (root) {
         if (safeArgs.className) classes.push(safeArgs.className);
@@ -422,7 +468,7 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
         parts.push(`class="${classValue}"`);
       }
       const rawId = inheritedAttrs.id || attrs.id || (root ? attributes.attrs?.id : '') || '';
-      const resolvedId = interpolateWithArgs(rawId, safeArgs);
+      const resolvedId = interpolateWithArgs(rawId, safeArgs, project);
       if (resolvedId) {
         const escapedId = resolvedId.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         parts.push(`id="${escapedId}"`);
@@ -430,7 +476,7 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
       const mergedStyle = reactStyleObject({
         ...(root ? attributes.attrs?.style : {}),
         ...(inheritedAttrs.style || {}), ...(attrs.style || {}),
-      }, safeArgs);
+      }, safeArgs, project);
       if (Object.keys(mergedStyle).length > 0) {
         const inline = Object.entries(mergedStyle)
           .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${v}`)
@@ -439,21 +485,22 @@ export function previewHtml(nodes, args = {}, depth = 0, attributes = {}, isRoot
       }
       if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
         for (const [attrName, attrVal] of Object.entries(node.htmlAttrs)) {
-          const formatted = formatPreviewHtmlAttr(attrName, attrVal, safeArgs);
+          const formatted = formatPreviewHtmlAttr(attrName, attrVal, safeArgs, project);
           if (formatted) parts.push(formatted);
         }
       }
       const open = parts.length > 0 ? `<${resolvedTag} ${parts.join(' ')}>` : `<${resolvedTag}>`;
       if (VOID_TAGS.has(resolvedTag)) return `${indent}${open}`;
 
-      const resolvedText = resolvePreviewText(node, safeArgs);
+      const resolvedText = resolvePreviewText(node, safeArgs, project)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const children = Array.isArray(node.children) ? node.children : [];
       if (children.length === 0) {
         return `${indent}${open}${resolvedText}</${resolvedTag}>`;
       }
       const lines = [`${indent}${open}`];
       lines.push(...withInnerText(node,
-        children.map((child) => previewHtml([child], safeArgs, safeDepth + 1, attributes, false)),
+        children.map((child) => previewHtml([child], safeArgs, safeDepth + 1, attributes, false, project, references)),
         resolvedText.trim() ? `${indent}  ${resolvedText}` : undefined).filter(Boolean));
       lines.push(`${indent}</${resolvedTag}>`);
       return lines.join('\n');
@@ -468,13 +515,33 @@ function previewNodeJsx(
   attributes = {},
   depth = 2,
   isRoot = false,
-  tagBindings = []
+  tagBindings = [],
+  project = {},
+  references = []
 ) {
   const indent = '  '.repeat(depth);
+  if (node.repeat) {
+    const { repeat, ...template } = node;
+    const repeatValues = node.repeatSource === 'project'
+      ? `{ [${JSON.stringify(repeat)}]: JSON.parse(${JSON.stringify(JSON.stringify(repeatProjectItems(project, repeat)))}) }` : 'values';
+    return `${indent}{__cawebRepeatItems(${repeatValues}, ${JSON.stringify(repeat)}).map((item, index) => (\n` +
+      `${indent}  <__CawebRepeatFragment key={index}>\n` +
+      `${indent}    {((values) => <>\n${previewNodeJsx(template, attributes, depth + 3, isRoot, tagBindings, project, references)}\n` +
+      `${indent}    </>)({ ...values, item })}\n${indent}  </__CawebRepeatFragment>\n${indent}))}`;
+  }
   if (node.visibility) {
     // A JSX expression must enclose the entire subtree, not just its opening tag.
     const { visibility, ...unconditionalNode } = node;
-    return `${indent}{${conditionExpression(visibility)} && (\n${previewNodeJsx(unconditionalNode, attributes, depth + 1, isRoot, tagBindings)}\n${indent})}`;
+    return `${indent}{${visibilityExpression(visibility, project)} && (\n${previewNodeJsx(unconditionalNode, attributes, depth + 1, isRoot, tagBindings, project, references)}\n${indent})}`;
+  }
+  if (node.component) {
+    const index = references.findIndex((ref) => ref.id === node.id);
+    if (index < 0) throw new Error(`Missing nested component reference: ${node.component}`);
+    const projectValues = nestedProjectValues(node.bindings, project);
+    const snapshot = Object.keys(projectValues).length ? `, JSON.parse(${JSON.stringify(JSON.stringify(projectValues))})` : '';
+    const bindings = JSON.stringify(node.bindings || {});
+    const bindingExpression = snapshot ? `JSON.parse(${JSON.stringify(bindings)})` : bindings;
+    return `${indent}<__CawebNested${index} {...__cawebNestedProps(values, ${JSON.stringify(node.id)}, ${bindingExpression}${snapshot})} />`;
   }
   const fallbackTag = (node.tag || 'div').trim().toLowerCase();
   const tagBindKey =
@@ -486,12 +553,14 @@ function previewNodeJsx(
   if (tagBindKey && !VOID_TAGS.has(fallbackTag)) {
     jsxTag = `Tag${tagBindings.length}`;
     tagBindings.push(
-      `const ${jsxTag} = ${boundTagExpression(fallbackTag, tagBindKey)};`
+      `const ${jsxTag} = ${boundTagExpression(fallbackTag, tagBindKey, node.tagBindSource, project)};`
     );
   }
 
   const attrs = node.attrs || {};
   const bindKey = typeof node.bind === 'string' && node.bind.trim() ? node.bind.trim() : '';
+  const binding = node.bindSource === 'project'
+    ? JSON.stringify(String(projectAttribute(bindKey, project))) : `values.${bindKey}`;
   const metadataKey = getMetadataBindingKey(node);
   const boundDef = metadataKey && attributes[metadataKey] ? attributes[metadataKey] : null;
   const rootAttrs = isRoot && attributes.attrs && typeof attributes.attrs === 'object'
@@ -499,9 +568,11 @@ function previewNodeJsx(
     : null;
 
   const classExprs = [
-    ...collectClassnameExpressions(rootAttrs?.classnames, null),
-    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null),
-    ...collectClassnameExpressions(boundDef?.attrs?.classnames, metadataKey || null),
+    ...collectClassnameExpressions(rootAttrs?.classnames, null, { project }),
+    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null, {
+      project, defaultSource: node.classBind?.trim() ? node.classBindSource : node.bindSource,
+    }),
+    ...collectClassnameExpressions(boundDef?.attrs?.classnames, metadataKey || null, { project }),
   ];
 
   if (isRoot) {
@@ -515,7 +586,7 @@ function previewNodeJsx(
 
   const resolvedId = boundDef?.attrs?.id || attrs.id || rootAttrs?.id || '';
   if (resolvedId) {
-    const idExpression = typeof resolvedId === 'string' ? interpolatedTextExpression(resolvedId) : null;
+    const idExpression = typeof resolvedId === 'string' ? interpolatedTextExpression(resolvedId, project) : null;
     jsxProps.push(`id={${idExpression ?? JSON.stringify(resolvedId)}}`);
   }
 
@@ -525,13 +596,13 @@ function previewNodeJsx(
     ...(attrs.style || {}),
   };
   if (Object.keys(mergedStyle).length > 0) {
-    const style = styleObjectExpression(mergedStyle);
+    const style = styleObjectExpression(mergedStyle, project);
     if (style !== '{}') jsxProps.push(`style={${style}}`, `ref={${EMPTY_STYLE_REF_EXPRESSION}}`);
   }
 
   if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
     for (const [attrName, attrVal] of Object.entries(node.htmlAttrs)) {
-      const formatted = formatPreviewJsxHtmlAttr(attrName, attrVal);
+      const formatted = formatPreviewJsxHtmlAttr(attrName, attrVal, project);
       if (formatted) jsxProps.push(formatted);
     }
   }
@@ -541,14 +612,14 @@ function previewNodeJsx(
 
   const children = Array.isArray(node.children) ? node.children : [];
   const text = typeof node.text === 'string' ? node.text : '';
-  const textExpression = interpolatedTextExpression(text);
+  const textExpression = interpolatedTextExpression(text, project);
+  const boundContent = itemField(bindKey)
+    ? `__cawebItemContent(values, ${JSON.stringify(bindKey)}, ${textExpression ?? JSON.stringify(text)})`
+    : text ? `${binding} || ${textExpression ?? JSON.stringify(text)}` : `${binding} ?? ''`;
 
   if (children.length === 0) {
     if (bindKey) {
-      const content = text
-        ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}`
-        : `{values.${bindKey} ?? ''}`;
-      return `${indent}${openTag}${content}</${jsxTag}>`;
+      return `${indent}${openTag}{${boundContent}}</${jsxTag}>`;
     }
     return `${indent}${openTag}${textExpression ? `{${textExpression}}` : text}</${jsxTag}>`;
   }
@@ -556,27 +627,27 @@ function previewNodeJsx(
   const lines = [`${indent}${openTag}`];
   let content;
   if (bindKey) {
-    content = `${indent}  ${text ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}` : `{values.${bindKey} ?? ''}`}`;
+    content = `${indent}  {${boundContent}}`;
   } else if (text.trim()) {
     content = `${indent}  ${textExpression ? `{${textExpression}}` : text}`;
   }
   lines.push(...withInnerText(node, children.map((child) =>
-    previewNodeJsx(child, attributes, depth + 1, false, tagBindings)), content));
+    previewNodeJsx(child, attributes, depth + 1, false, tagBindings, project, references)), content));
   lines.push(`${indent}</${jsxTag}>`);
   return lines.join('\n');
 }
 
 /** Generate a component's JSX source from its current element tree and args. */
-export function previewJsx(slug, nodes, attributes = {}, args = {}) {
+export function previewJsx(slug, nodes, attributes = {}, args = {}, project = {}, references = []) {
   const componentName = toPascalCase(slug) || 'Component';
   const tagBindings = [];
   const body =
-    nodes.length === 1 && !nodes[0].visibility
-      ? previewNodeJsx(nodes[0], attributes, 2, true, tagBindings)
+    nodes.length === 1 && !nodes[0].visibility && !nodes[0].repeat
+      ? previewNodeJsx(nodes[0], attributes, 2, true, tagBindings, project, references)
       : [
           '    <>',
           ...nodes.map((el, idx) =>
-            previewNodeJsx(el, attributes, 3, idx === 0, tagBindings)
+            previewNodeJsx(el, attributes, 3, idx === 0, tagBindings, project, references)
           ),
           '    </>',
         ].join('\n');
@@ -589,11 +660,14 @@ export function previewJsx(slug, nodes, attributes = {}, args = {}) {
   const boundKeys = new Set(
     flattenTree(nodes)
       .flatMap((row) => {
-        const htmlAttrKeys = Object.values(row.node.htmlAttrs || {}).flatMap((v) =>
-          typeof v === 'string'
-            ? [...v.matchAll(INTERPOLATION_RE)].map((m) => m[1])
-            : []
-        );
+        const htmlAttrKeys = Object.values(row.node.htmlAttrs || {}).flatMap((value) => {
+          const rule = value && typeof value === 'object' ? value : null;
+          const text = rule ? rule.value : value;
+          return [
+            ...conditionRules(rule).filter((condition) => condition.source !== 'project').map((condition) => condition.attr),
+            ...(typeof text === 'string' ? [...text.matchAll(INTERPOLATION_RE)].map((match) => match[1]) : []),
+          ];
+        });
         const textKeys = typeof row.node.text === 'string'
           ? [...row.node.text.matchAll(INTERPOLATION_RE)].map((m) => m[1])
           : [];
@@ -601,7 +675,14 @@ export function previewJsx(slug, nodes, attributes = {}, args = {}) {
         const classKeys = (Array.isArray(classnames) ? classnames : [classnames]).flatMap((rule) =>
           typeof rule === 'string' ? [...rule.matchAll(INTERPOLATION_RE)].map((m) => m[1]) : []
         );
-        return [row.node.bind?.trim(), row.node.tagBind?.trim(), row.node.visibility?.attr, ...htmlAttrKeys, ...textKeys, ...classKeys];
+        const conditionKeys = [row.node.visibility,
+          ...(Array.isArray(classnames) ? classnames : []), ...Object.values(row.node.attrs?.style || {})]
+          .flatMap((rule) => [rule, ...conditionRules(rule)])
+          .filter((condition) => condition?.source !== 'project').map((condition) => condition?.attr);
+        return [row.node.repeatSource === 'project' ? undefined : row.node.repeat,
+          row.node.bindSource === 'project' ? undefined : row.node.bind?.trim(),
+          row.node.tagBindSource === 'project' ? undefined : row.node.tagBind?.trim(),
+          ...conditionKeys, ...htmlAttrKeys, ...textKeys, ...classKeys];
       })
       .filter(Boolean)
   );
@@ -613,9 +694,14 @@ export function previewJsx(slug, nodes, attributes = {}, args = {}) {
       ? `  // Live Controls args: ${JSON.stringify(Object.fromEntries(liveEntries))}\n`
       : '';
 
+  const nestedImports = references.map((ref, index) =>
+    `import __CawebNested${index} from ${JSON.stringify(ref.jsxImport)};`).join('\n');
+  const repeatImports = flattenTree(nodes).some(({ node }) => node.repeat)
+    ? `import { Fragment as __CawebRepeatFragment } from 'react';\nimport { repeatItems as __cawebRepeatItems, itemValue as __cawebItemValue, itemContent as __cawebItemContent } from '@caweb/storybook/utils/itemBindings.js';\n`
+    : '';
   return `import defaultAttributes from './default-attributes.json';
 import './styles.scss';
-
+${repeatImports}${references.length ? `import { nestedProps as __cawebNestedProps } from '@caweb/storybook/utils/nestedComponents.js';\n${nestedImports}\n` : ''}
 export default function ${componentName}(props) {
   const values = { ...defaultAttributes, ...props };
 ${tagDecls}${liveComment}

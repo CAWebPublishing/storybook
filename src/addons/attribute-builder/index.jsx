@@ -3,10 +3,15 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { STORY_ARGS_UPDATED, STORY_PREPARED } from 'storybook/internal/core-events';
 import { addons, types, useArgs, useStorybookApi } from 'storybook/manager-api';
 import builderConfig from './builder.json';
-import { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT, CONTROLS_PREVIEW_READY_EVENT } from '../shared/events.js';
+import BuilderTarget from '../shared/BuilderTarget.jsx';
+import AttributeFieldsEditor from './AttributeFieldsEditor.jsx';
+import { attributeTargetKey } from '../../utils/attributeTarget.js';
+import { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT, CONTROLS_PREVIEW_READY_EVENT, ELEMENTS_SAVED_EVENT } from '../shared/events.js';
+import { encodeNestedKey, nestedPrefix } from '../../utils/nestedComponents.js';
 import { validateAttributeRequirements } from '../../utils/attributeRequirements.js';
 import { evaluateClassnames } from '../../utils/classnameRules.js';
 import { interpolateWithArgs, resolveStyleObject } from '../../utils/interpolation.js';
+import { findProjectValue, projectValueEntries } from '../../utils/projectValues.js';
 import {
   ROOT_ATTRS_KEY,
   getOrderedAttributeKeys,
@@ -77,17 +82,17 @@ const deletedAttributesByDir = new Map();
 export { ATTRIBUTES_LOADED_EVENT, ATTRIBUTES_UPDATED_EVENT } from '../shared/events.js';
 
 /** Resolve HTML attribute templates and class rules without changing saved metadata. */
-function resolvePreviewAttrs(attrs, values, attributeKey = null) {
+function resolvePreviewAttrs(attrs, values, attributeKey = null, project = {}) {
   if (!attrs) return {};
   const resolved = { ...attrs };
   if (attrs.classnames !== undefined) {
-    resolved.classnames = evaluateClassnames(attrs.classnames, values, attributeKey).join(' ');
+    resolved.classnames = evaluateClassnames(attrs.classnames, values, attributeKey, { project }).join(' ');
   }
   if (attrs.id !== undefined) {
-    resolved.id = interpolateWithArgs(attrs.id, values);
+    resolved.id = interpolateWithArgs(attrs.id, values, project);
   }
   if (attrs.style !== undefined) {
-    resolved.style = resolveStyleObject(attrs.style, values);
+    resolved.style = resolveStyleObject(attrs.style, values, project);
   }
   return resolved;
 }
@@ -101,13 +106,14 @@ function countAttributes(attributes = {}) {
 }
 
 /** Notify other builder panels that attribute metadata has changed. */
-function emitAttributesUpdated(dir, attributes, defaults, order, source) {
+function emitAttributesUpdated(dir, attributes, defaults, order, source, target) {
   addons.getChannel().emit(ATTRIBUTES_UPDATED_EVENT, {
     componentDir: dir.trim(),
     attributes: attributes || {},
     defaults,
     order,
     source,
+    target,
   });
 }
 
@@ -124,12 +130,19 @@ function observeAttributeUpdates(channel, componentDir, onUpdate) {
 
 /** Render the panel title with the current attribute count. */
 function AttributeBuilderTitle() {
+  const api = useStorybookApi();
+  const story = api.getCurrentStoryData();
+  const target = story?.parameters?.caweb?.attributeTarget;
   const [count, setCount] = useState(null);
   const baseTitle = builderConfig.panel?.title || 'Attribute Builder';
 
   useEffect(() => {
+    setCount(null);
     const channel = addons.getChannel();
     const handleSync = (payload) => {
+      if (target?.scope === 'project'
+        ? payload?.target?.scope !== 'project' || payload.target.namespace !== target.namespace
+        : payload?.target?.scope === 'project') return;
       if (payload && payload.attributes) {
         setCount(countAttributes(payload.attributes));
       }
@@ -141,7 +154,7 @@ function AttributeBuilderTitle() {
       channel.off(ATTRIBUTES_LOADED_EVENT, handleSync);
       channel.off(ATTRIBUTES_UPDATED_EVENT, handleSync);
     };
-  }, []);
+  }, [story?.id, target?.scope, target?.namespace, target?.componentDir]);
 
   if (count === null) {
     return baseTitle;
@@ -167,14 +180,34 @@ function AttributeBuilderTitle() {
 }
 
 /** Render the attribute editor and coordinate its persisted and preview state. */
-function AttributeBuilderPanel() {
+function AttributeBuilderPanel({ attributeTarget }) {
   const api = useStorybookApi();
+  const diviEnabled = attributeTarget?.scope !== 'project' && globalThis.__CAWEB_STORYBOOK_OPTIONS__?.divi === true;
   const [managerArgs] = useArgs();
   const story = api.getCurrentStoryData();
   const storyId = story?.id || '';
   const [observedArgs, setObservedArgs] = useState(null);
   const storyArgs = observedArgs?.storyId === storyId ? observedArgs.args : managerArgs || {};
   const storyTitle = story?.title || '';
+  const projectTarget = attributeTarget?.scope === 'project';
+  const namespace = attributeTarget?.namespace;
+  const targetDir = attributeTarget ? attributeTargetKey(attributeTarget) : guessDirFromTitle(storyTitle);
+  const currentTarget = useRef('');
+  currentTarget.current = `${storyId}:${targetDir}`;
+  /** Route all metadata requests through the story's explicit scope. */
+  const requestAttributes = useCallback(async (url, options = {}) => {
+    if (!attributeTarget) return fetch(url, options);
+    const identity = `${storyId}:${targetDir}`;
+    const requestUrl = new URL(url, window.location.origin);
+    const body = options.body === undefined ? null : JSON.parse(options.body);
+    const target = projectTarget ? { scope: 'project', namespace }
+      : { scope: 'component', componentDir: body?.componentDir || requestUrl.searchParams.get('componentDir') };
+    if (!body) requestUrl.searchParams.set('target', JSON.stringify(target));
+    const response = await fetch(body ? url : `${requestUrl.pathname}${requestUrl.search}`,
+      body ? { ...options, body: JSON.stringify({ ...body, target }) } : options);
+    if (currentTarget.current !== identity) throw new Error('The builder target changed during the request. Reload the current target.');
+    return response;
+  }, [!!attributeTarget, projectTarget, namespace, storyId, targetDir]);
   const defaultCategory =
     storyTitle.split('/').pop()?.trim() ||
     builderConfig.panel?.defaultCategory ||
@@ -182,10 +215,13 @@ function AttributeBuilderPanel() {
   const docsUrl = builderConfig.panel?.docsUrl?.trim() || '';
   const docsLabel = builderConfig.panel?.docsLabel?.trim() || 'More info';
 
-  const [componentDir, setComponentDir] = useState(() => guessDirFromTitle(storyTitle));
+  const [componentDir, setComponentDir] = useState(targetDir);
   const [existingAttrs, setExistingAttrs] = useState({});
+  const [projectAttributes, setProjectAttributes] = useState({});
   const [attributeOrder, setAttributeOrder] = useState([]);
   const [existingDefaults, setExistingDefaults] = useState({});
+  const [usedBy, setUsedBy] = useState([]);
+  const [nestedReferences, setNestedReferences] = useState([]);
   const [loadedDir, setLoadedDir] = useState('');
   const [selectedKey, setSelectedKey] = useState('');
   const [form, setForm] = useState(() => createNewAttributeForm(defaultCategory));
@@ -194,6 +230,7 @@ function AttributeBuilderPanel() {
   const [draftStoryId, setDraftStoryId] = useState('');
   const [previewDefault, setPreviewDefault] = useState(false);
   const [previewError, setPreviewError] = useState('');
+  const [fieldsError, setFieldsError] = useState('');
   const [previewVersion, setPreviewVersion] = useState(0);
   const previewOwner = useRef({});
   const instanceId = useRef(`${Date.now()}-${Math.random()}`);
@@ -258,7 +295,7 @@ function AttributeBuilderPanel() {
       const next = { ...prev, [field]: value };
       if (field === 'control') {
         const mappedDiviType = resolveDiviTypeForControl(value);
-        if (mappedDiviType !== null) {
+        if (diviEnabled && mappedDiviType !== null) {
           next.diviType = mappedDiviType;
         }
         if (extractControlType(value) === 'boolean') {
@@ -270,7 +307,7 @@ function AttributeBuilderPanel() {
       }
       return next;
     });
-  }, [storyId]);
+  }, [storyId, diviEnabled]);
 
   const loadDirectory = useCallback(async (dir) => {
     const cleanDir = dir.trim();
@@ -283,7 +320,7 @@ function AttributeBuilderPanel() {
     setLoadedDir('');
     setStatus(`Loading ${cleanDir}...`);
     try {
-      const res = await fetch(
+      const res = await requestAttributes(
         `/__caweb/attributes?componentDir=${encodeURIComponent(cleanDir)}`,
         { cache: 'no-store' }
       );
@@ -306,26 +343,57 @@ function AttributeBuilderPanel() {
       const loadedAttrs = data.attributes || {};
       const count = countAttributes(loadedAttrs);
       setExistingAttrs(loadedAttrs);
+      setProjectAttributes(data.projectAttributes || {});
       setAttributeOrder(Array.isArray(data.order) ? data.order : []);
       setExistingDefaults(data.defaults || {});
+      setUsedBy(Array.isArray(data.usedBy) ? data.usedBy : []);
       setLoadedDir(cleanDir);
       const selectionMessage = reconcileSelection(loadedAttrs, data.defaults);
       addons.getChannel().emit(ATTRIBUTES_LOADED_EVENT, {
         componentDir: cleanDir,
         attributes: loadedAttrs,
+        target: attributeTarget,
       });
-      emitAttributesUpdated(cleanDir, loadedAttrs, data.defaults || {}, data.order, instanceId.current);
+      emitAttributesUpdated(cleanDir, loadedAttrs, data.defaults || {}, data.order, instanceId.current, attributeTarget);
       setStatus(
         selectionMessage || `Loaded ${count} attribute(s) from ${cleanDir}. Pick one in the dropdown to edit.`
       );
     } catch (err) {
       if (request === loadRequest.current) setStatus(`Error loading: ${err.message}`);
     }
-  }, [reconcileSelection]);
+  }, [reconcileSelection, requestAttributes, targetDir]);
+
+  useEffect(() => {
+    if (projectTarget || !loadedDir || globalThis.__CAWEB_STORYBOOK_OPTIONS__?.builders?.elements === false) {
+      setNestedReferences([]);
+      return undefined;
+    }
+    let active = true;
+    /** Reload instance metadata after element or shared attribute edits. */
+    const refresh = async () => {
+      try {
+        const response = await fetch(`/__caweb/elements?componentDir=${encodeURIComponent(loadedDir)}`, { cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        if (active) setNestedReferences(data.nested?.references || []);
+      } catch (error) {
+        if (active) setStatus(`Error loading nested attributes: ${error.message}`);
+      }
+    };
+    const channel = addons.getChannel();
+    channel.on(ELEMENTS_SAVED_EVENT, refresh);
+    channel.on(ATTRIBUTES_UPDATED_EVENT, refresh);
+    refresh();
+    return () => {
+      active = false;
+      channel.off(ELEMENTS_SAVED_EVENT, refresh);
+      channel.off(ATTRIBUTES_UPDATED_EVENT, refresh);
+    };
+  }, [loadedDir, projectTarget]);
 
   useEffect(() => {
     if (!storyTitle) return;
-    const guessed = guessDirFromTitle(storyTitle);
+    const guessed = targetDir;
     const nextCategory =
       storyTitle.split('/').pop()?.trim() ||
       builderConfig.panel?.defaultCategory ||
@@ -338,7 +406,7 @@ function AttributeBuilderPanel() {
     setPreviewDefault(false);
     setForm(createNewAttributeForm(nextCategory));
     loadDirectory(guessed);
-  }, [storyId, storyTitle, loadDirectory]);
+  }, [storyId, storyTitle, targetDir, loadDirectory]);
 
   useEffect(() => {
     if (!storyId) return undefined;
@@ -379,7 +447,7 @@ function AttributeBuilderPanel() {
     const owner = previewOwner.current;
     try {
       if (!isDirty || draftStoryId !== storyId || selectedKey === ROOT_ATTRS_KEY ||
-          componentDir.trim() !== guessDirFromTitle(storyTitle) || loadedDir !== componentDir.trim()) {
+          componentDir.trim() !== targetDir || loadedDir !== componentDir.trim()) {
         Promise.resolve(clearControlsPreview(api, storyId, owner)).catch((error) => {
           setPreviewError(error.message);
         });
@@ -390,14 +458,14 @@ function AttributeBuilderPanel() {
       const payload = formToPayload(form);
       Promise.resolve(updateControlsPreview({
         api, storyId, owner, attributes: existingAttrs, defaults: existingDefaults,
-        selectedKey, payload, previewDefault,
+        selectedKey, payload, previewDefault, projectAttributes,
       })).catch((error) => setPreviewError(error.message));
       setPreviewError('');
     } catch (error) {
       setPreviewError(error.message);
     }
   }, [api, storyId, storyTitle, componentDir, loadedDir, existingAttrs, existingDefaults,
-    selectedKey, form, isDirty, draftStoryId, previewDefault, previewVersion]);
+    selectedKey, form, isDirty, draftStoryId, previewDefault, previewVersion, projectAttributes, targetDir]);
 
   function resetForm(attrsSource = existingAttrs, categoryOverride = defaultCategory) {
     setSelectedKey('');
@@ -405,6 +473,14 @@ function AttributeBuilderPanel() {
     setIsDirty(false);
     setPreviewDefault(false);
     setForm(createNewAttributeForm(categoryOverride, attrsSource));
+  }
+
+  /** Confirm edits that affect every use of a shared component. */
+  function confirmSharedChange() {
+    if (!usedBy.length) return false;
+    return window.confirm(`This changes a shared component used by:\n${usedBy.join('\n')}\n\n` +
+      'Changes to generated markup require saving this component in Element Builder. Continue?')
+      ? true : null;
   }
 
   /** Navigate only after a successful save, without mistaking navigation errors for save errors. */
@@ -437,12 +513,18 @@ function AttributeBuilderPanel() {
 
   async function handleMoveSelected(offset) {
     if (!selectedKey || selectedKey === ROOT_ATTRS_KEY) return;
+    if (!loadedDir || componentDir.trim() !== loadedDir) {
+      setStatus('Load the target component before changing its attributes.');
+      return;
+    }
     const keys = getOrderedAttributeKeys(existingAttrs, attributeOrder);
     const fromIndex = keys.indexOf(selectedKey);
     const toIndex = fromIndex + offset;
     if (fromIndex === -1 || toIndex < 0 || toIndex >= keys.length) {
       return;
     }
+    const confirmShared = confirmSharedChange();
+    if (confirmShared === null) return;
 
     const nextOrder = [...keys];
     const [moved] = nextOrder.splice(fromIndex, 1);
@@ -450,12 +532,13 @@ function AttributeBuilderPanel() {
 
     setStatus(`Moving "${selectedKey}"...`);
     try {
-      const res = await fetch('/__caweb/attributes', {
+      const res = await requestAttributes('/__caweb/attributes', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           componentDir: componentDir.trim(),
           order: nextOrder,
+          confirmShared,
         }),
       });
       const data = await res.json();
@@ -467,7 +550,7 @@ function AttributeBuilderPanel() {
       setExistingAttrs(nextAttrs);
       setAttributeOrder(Array.isArray(data.order) ? data.order : nextOrder);
       setExistingDefaults(data.defaults || {});
-      emitAttributesUpdated(componentDir, nextAttrs, data.defaults, data.order, instanceId.current);
+      emitAttributesUpdated(componentDir, nextAttrs, data.defaults, data.order, instanceId.current, attributeTarget);
       setStatus(`Moved "${selectedKey}" to position ${toIndex + 1} of ${nextOrder.length}.`);
     } catch (err) {
       setStatus(`Error: ${err.message}`);
@@ -476,18 +559,25 @@ function AttributeBuilderPanel() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (!loadedDir || componentDir.trim() !== loadedDir) {
+      setStatus('Load the target component before changing its attributes.');
+      return;
+    }
+    const confirmShared = confirmSharedChange();
+    if (confirmShared === null) return;
     setStatus('Saving...');
 
     try {
       if (selectedKey === ROOT_ATTRS_KEY) {
         const rootAttrs = formToRootAttrs(form);
         const selection = captureStorySelection(api, story);
-        const res = await fetch('/__caweb/attributes', {
+        const res = await requestAttributes('/__caweb/attributes', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             componentDir: componentDir.trim(),
             rootAttrs,
+            confirmShared,
           }),
         });
         const data = await res.json();
@@ -499,7 +589,7 @@ function AttributeBuilderPanel() {
         setExistingAttrs(nextAttrs);
         setAttributeOrder(Array.isArray(data.order) ? data.order : []);
         setExistingDefaults(data.defaults || {});
-        emitAttributesUpdated(componentDir, nextAttrs, data.defaults, data.order, instanceId.current);
+        emitAttributesUpdated(componentDir, nextAttrs, data.defaults, data.order, instanceId.current, attributeTarget);
         setStatus(
           rootAttrs
             ? `Saved root "attrs" to ${componentDir}`
@@ -510,17 +600,22 @@ function AttributeBuilderPanel() {
       }
 
       const requiredErrors = validateAttributeRequirements(form.key.trim(), form);
+      if (fieldsError) {
+        setStatus(`Error: ${fieldsError}`);
+        return;
+      }
       if (requiredErrors.length > 0) {
         setStatus(`Error: ${requiredErrors.join(' ')}`);
         return;
       }
       const payload = formToPayload(form);
-      const res = await fetch('/__caweb/attributes', {
+      const res = await requestAttributes('/__caweb/attributes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           componentDir: componentDir.trim(),
           previousKey: selectedKey || undefined,
+          confirmShared,
           ...payload,
         }),
       });
@@ -543,7 +638,7 @@ function AttributeBuilderPanel() {
       if (savedPriority !== undefined) {
         setForm((prev) => ({ ...prev, key: data.key, priority: String(savedPriority) }));
       }
-      emitAttributesUpdated(componentDir, nextAttrs, data.defaults, data.order, instanceId.current);
+      emitAttributesUpdated(componentDir, nextAttrs, data.defaults, data.order, instanceId.current, attributeTarget);
       setStatus(`Saved "${data.key}" to ${componentDir}`);
     } catch (err) {
       setStatus(`Error: ${err.message}`);
@@ -552,14 +647,20 @@ function AttributeBuilderPanel() {
 
   async function handleDelete() {
     if (!selectedKey) return;
+    if (!loadedDir || componentDir.trim() !== loadedDir) {
+      setStatus('Load the target component before changing its attributes.');
+      return;
+    }
+    const confirmShared = confirmSharedChange();
+    if (confirmShared === null) return;
     setStatus(`Removing "${selectedKey}"...`);
     try {
       const dir = componentDir.trim();
       const selection = selectedKey === ROOT_ATTRS_KEY ? captureStorySelection(api, story) : null;
-      const res = await fetch('/__caweb/attributes', {
+      const res = await requestAttributes('/__caweb/attributes', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ componentDir: dir, key: selectedKey === ROOT_ATTRS_KEY ? 'attrs' : selectedKey }),
+        body: JSON.stringify({ componentDir: dir, key: selectedKey === ROOT_ATTRS_KEY ? 'attrs' : selectedKey, confirmShared }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -575,7 +676,7 @@ function AttributeBuilderPanel() {
       setExistingAttrs(nextAttrs);
       setAttributeOrder(Array.isArray(data.order) ? data.order : []);
       setExistingDefaults(data.defaults || {});
-      emitAttributesUpdated(dir, nextAttrs, data.defaults, data.order, instanceId.current);
+      emitAttributesUpdated(dir, nextAttrs, data.defaults, data.order, instanceId.current, attributeTarget);
       resetForm(nextAttrs);
       const storyCount = data.updatedStories?.length || 0;
       setStatus(`Removed "${selectedKey}" from ${dir} and updated ${storyCount} stor${storyCount === 1 ? 'y' : 'ies'}.${data.restoreToken ? '' : ' Undo unavailable; restart Storybook.'}`);
@@ -587,15 +688,21 @@ function AttributeBuilderPanel() {
 
   async function handleUndoDelete() {
     const dir = componentDir.trim();
+    if (!loadedDir || dir !== loadedDir) {
+      setStatus('Load the target component before changing its attributes.');
+      return;
+    }
     const deleted = deletions.at(-1);
     if (!deleted || restoring) return;
+    const confirmShared = confirmSharedChange();
+    if (confirmShared === null) return;
     setRestoring(true);
     try {
       const selection = deleted.key === 'attrs' ? captureStorySelection(api, story) : null;
-      const res = await fetch('/__caweb/attributes/restore', {
+      const res = await requestAttributes('/__caweb/attributes/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ componentDir: dir, restoreToken: deleted.token }),
+        body: JSON.stringify({ componentDir: dir, restoreToken: deleted.token, confirmShared }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -608,7 +715,7 @@ function AttributeBuilderPanel() {
       setExistingAttrs(data.attributes);
       setAttributeOrder(data.order);
       setExistingDefaults(data.defaults);
-      emitAttributesUpdated(dir, data.attributes, data.defaults, data.order, instanceId.current);
+      emitAttributesUpdated(dir, data.attributes, data.defaults, data.order, instanceId.current, attributeTarget);
       setStatus(`Restored "${deleted.key}" and its story overrides.`);
       await followSavedStory(selection, data.storyTitleUpdates);
     } catch (error) {
@@ -629,6 +736,7 @@ function AttributeBuilderPanel() {
 
   const isEditingRootAttrs = selectedKey === ROOT_ATTRS_KEY;
   const attrKeys = getOrderedAttributeKeys(existingAttrs, attributeOrder);
+  const projectKeys = projectValueEntries(projectAttributes).map(([key]) => key);
   const selectedIndex = attrKeys.indexOf(selectedKey);
 
   let previewText = '';
@@ -638,7 +746,7 @@ function AttributeBuilderPanel() {
       const previewRoot = rootAttrs ? { attrs: rootAttrs } : {};
       previewText = JSON.stringify(
         previewTab === 'defaults' ? existingDefaults
-          : previewTab === 'resolved' ? { attrs: resolvePreviewAttrs(rootAttrs, storyArgs) }
+          : previewTab === 'resolved' ? { attrs: resolvePreviewAttrs(rootAttrs, storyArgs, null, projectAttributes) }
             : previewRoot,
         null,
         2
@@ -650,7 +758,7 @@ function AttributeBuilderPanel() {
         previewTab === 'defaults'
           ? { [previewKey]: defaultValue }
           : previewTab === 'resolved'
-            ? { [previewKey]: { attrs: resolvePreviewAttrs(definition.attrs, storyArgs, key) } }
+            ? { [previewKey]: { attrs: resolvePreviewAttrs(definition.attrs, storyArgs, key, projectAttributes) } }
             : { [previewKey]: definition },
         null,
         2
@@ -685,7 +793,7 @@ function AttributeBuilderPanel() {
         <button type="button" onClick={handleUndoDelete} disabled={!deletions.length || restoring}>
           Undo Delete
         </button>
-        <button type="button" onClick={handleGenerateSchema}>
+        <button type="button" onClick={handleGenerateSchema} disabled={projectTarget}>
           Regenerate Schema
         </button>
         {isEditingRootAttrs && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -713,6 +821,8 @@ function AttributeBuilderPanel() {
           <input
             style={{ ...inputStyle, width: 'auto', flex: '1 1 220px', minWidth: 0 }}
             value={componentDir}
+            readOnly={projectTarget}
+            aria-label={projectTarget ? 'Project attribute target' : 'Component directory'}
             onChange={(e) => setComponentDir(e.target.value)}
             placeholder={builderConfig.panel?.defaultDir || 'src/components/example'}
             required
@@ -726,7 +836,7 @@ function AttributeBuilderPanel() {
             onChange={(e) => handleSelectAttribute(e.target.value)}
           >
             <option value="">+ New attribute ({attrKeys.length} loaded)</option>
-            <option value={ROOT_ATTRS_KEY}>Edit: root attrs (component root)</option>
+            {!projectTarget && <option value={ROOT_ATTRS_KEY}>Edit: root attrs (component root)</option>}
             {attrKeys.map((k) => (
               <option key={k} value={k}>
                 Edit: {k}
@@ -763,15 +873,48 @@ function AttributeBuilderPanel() {
         </div>
       </fieldset>
 
+      {nestedReferences.length > 0 && (
+        <fieldset style={{ ...fieldsetStyle, gridColumn: '1 / -1' }}>
+          <legend style={legendStyle}>Nested components</legend>
+          {nestedReferences.map((ref) => (
+            <details key={ref.id}>
+              <summary>{ref.component} ({ref.id})</summary>
+              <button type="button" onClick={() => {
+                if (isDirty && !window.confirm('Discard the current unsaved attribute edits?')) return;
+                resetForm();
+                setComponentDir(ref.component);
+                loadDirectory(ref.component);
+              }}>Edit shared attributes</button>
+              <ul>
+                {Object.entries(ref.attributes).filter(([key]) => key !== 'attrs').map(([key, definition]) => {
+                  const binding = ref.bindings[key];
+                  const control = `${nestedPrefix(ref.id)}${encodeNestedKey(key)}`;
+                  const projectBinding = binding && typeof binding === 'object' && binding.source === 'project';
+                  const value = projectBinding ? findProjectValue(projectAttributes, binding.attr).value
+                    : binding ? storyArgs[binding] : storyArgs[control] ?? ref.defaults[key];
+                  return <li key={key}>
+                    {definition.label || key}: {JSON.stringify(value) ?? 'not set'}
+                    {binding ? ` (bound to ${projectBinding ? binding.attr : binding}${projectBinding ? ', read-only' : ''})` : ' (instance Control)'}
+                  </li>;
+                })}
+              </ul>
+            </details>
+          ))}
+          <small>Use Controls to change instance values; use Element Builder to bind them to parent attributes.</small>
+        </fieldset>
+      )}
+
       {isEditingRootAttrs ? (
-        <HtmlAttrsSection form={form} update={update} attrKeys={attrKeys} componentDir={componentDir} />
+        <HtmlAttrsSection form={form} update={update} attrKeys={attrKeys} projectKeys={projectKeys} componentDir={componentDir} diviEnabled={diviEnabled} />
       ) : (
         <>
           <CoreControlSection form={form} update={update} />
-          <OptionsAndConditionSection form={form} update={update} attrKeys={attrKeys} />
+          <OptionsAndConditionSection form={form} update={update} attrKeys={attrKeys} projectKeys={projectKeys} />
           <ValidationSection form={form} update={update} />
-          <DiviMappingSection form={form} update={update} />
-          <HtmlAttrsSection form={form} update={update} attrKeys={attrKeys} />
+          {['array', 'object'].includes(form.type) && !form.extraFields.recursive &&
+            <AttributeFieldsEditor form={form} update={update} onError={setFieldsError} projectKeys={projectKeys} />}
+          {diviEnabled && <DiviMappingSection form={form} update={update} />}
+          <HtmlAttrsSection form={form} update={update} attrKeys={attrKeys} projectKeys={projectKeys} componentDir={componentDir} diviEnabled={diviEnabled} />
         </>
       )}
 
@@ -820,6 +963,6 @@ addons.register(ADDON_ID, () => {
   addons.add(PANEL_ID, {
     type: types.PANEL,
     title: () => <AttributeBuilderTitle />,
-    render: ({ active }) => (active ? <AttributeBuilderPanel /> : null),
+    render: ({ active }) => (active ? <BuilderTarget project><AttributeBuilderPanel /></BuilderTarget> : null),
   });
 });

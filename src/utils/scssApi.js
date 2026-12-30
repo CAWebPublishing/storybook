@@ -75,18 +75,18 @@ function sassCandidates(base, fromImport) {
 
 /**
  * Compile a SCSS draft with project imports and rewrite local asset URLs for preview.
- * @param {{entry: string, target: string, source: string, loadPaths: string[]}} options Compile inputs.
+ * @param {{entry: string, target: string, source: string, loadPaths: string[], srcDir?: string}} options Compile inputs.
  * @returns {Promise<string>} Compiled CSS.
  */
-export async function compilePreview({ entry, target, source, loadPaths }) {
+export async function compilePreview({ entry, target, source, loadPaths, srcDir = path.dirname(path.dirname(entry)) }) {
+  target = fs.realpathSync(target);
   const toVirtual = (file) => new URL(pathToFileURL(file).href.replace(/^file:/, 'caweb:'));
   const toPath = (url) => fileURLToPath(new URL(url.href.replace(/^caweb:/, 'file:')));
   const importer = {
     canonicalize(url, context) {
       if (/^(?:https?:|data:|sass:)/.test(url)) return null;
       const base = context.containingUrl ? path.dirname(toPath(context.containingUrl)) : path.dirname(entry);
-      const sourceDir = path.dirname(path.dirname(entry));
-      const aliases = { '@src': sourceDir, '@components': path.join(sourceDir, 'components'), '@styles': path.join(sourceDir, 'styles') };
+      const aliases = { '@src': srcDir, '@components': path.join(srcDir, 'components'), '@styles': path.join(srcDir, 'styles') };
       const alias = Object.keys(aliases).find((key) => url === key || url.startsWith(`${key}/`));
       const requested = url.startsWith('caweb:') ? toPath(new URL(url))
         : alias ? path.join(aliases[alias], url.slice(alias.length)) : url.replace(/^~/, '');
@@ -95,8 +95,8 @@ export async function compilePreview({ entry, target, source, loadPaths }) {
         : [path.resolve(base, requested), ...loadPaths.map((dir) => path.resolve(dir, requested))];
       for (const candidateBase of bases) {
         for (const candidate of sassCandidates(candidateBase, context.fromImport)) {
-          if (candidate === target || (fs.existsSync(candidate) && fs.statSync(candidate).isFile())) {
-            return toVirtual(candidate);
+          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            return toVirtual(fs.realpathSync(candidate));
           }
         }
       }
@@ -194,6 +194,8 @@ export function registerScssMiddleware(router, {
   rootDir = process.cwd(),
   roots = [path.resolve('src/components'), path.resolve('src/semantics')],
   entry = path.resolve('src/styles/index.scss'),
+  srcDir = path.dirname(path.dirname(entry)),
+  scssPreviewRoots = [],
   loadPaths = [path.resolve('src/styles'), path.resolve('node_modules')],
   assetRoots = [path.resolve('src'), path.resolve('node_modules')],
 } = {}) {
@@ -239,7 +241,22 @@ export function registerScssMiddleware(router, {
       const target = resolveTarget(typeof body.componentDir === 'string' && body.componentDir.trim()
         ? path.resolve(rootDir, body.componentDir) : body.componentDir, roots);
       if (typeof body.source !== 'string') throw error(400, 'SCSS source is required.');
-      const css = await compilePreview({ entry, target, source: body.source, loadPaths });
+      let previewEntry = entry;
+      if (body.entry !== undefined && body.entry !== null && body.entry !== '') {
+        if (typeof body.entry !== 'string' || !body.entry.endsWith('.scss')) {
+          throw error(400, 'A valid SCSS preview entry is required.');
+        }
+        const candidate = path.resolve(rootDir, body.entry);
+        const root = scssPreviewRoots.find((directory) => path.dirname(candidate) === directory);
+        if (!root) throw error(403, 'SCSS preview entry is outside the configured roots.');
+        const realRoot = fs.realpathSync(root);
+        const stat = fs.lstatSync(candidate);
+        if (!stat.isFile() || stat.isSymbolicLink() || fs.realpathSync(candidate) !== path.join(realRoot, path.basename(candidate))) {
+          throw error(403, 'SCSS preview entry must be a regular file in the configured root.');
+        }
+        previewEntry = candidate;
+      }
+      const css = await compilePreview({ entry: previewEntry, target, source: body.source, loadPaths, srcDir });
       send(res, 200, { css, stylesheet: path.relative(rootDir, target).split(path.sep).join('/') });
     } catch (err) {
       send(res, err.status || (err instanceof sass.Exception ? 400 : 500), { error: err.message });

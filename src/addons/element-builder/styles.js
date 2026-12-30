@@ -41,23 +41,23 @@ export const growInputStyle = (flexBasis) => ({
   minWidth: 0,
 });
 
-export const livePreviewLabelStyle = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 4,
-  fontSize: 12,
-  marginLeft: 'auto',
-};
-
 export const treeListStyle = {
   display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  minWidth: 0,
   gap: 4,
 };
 
 /** Create a tree row style with indentation and selected-state styling. */
 export const treeNodeButtonStyle = (depth, activeRow) => ({
   textAlign: 'left',
-  padding: `4px 8px 4px ${8 + depth * 14}px`,
+  padding: '4px 8px',
+  paddingLeft: `min(${8 + depth * 14}px, 40%)`,
+  minWidth: 0,
+  maxWidth: '100%',
+  boxSizing: 'border-box',
+  whiteSpace: 'normal',
+  overflowWrap: 'anywhere',
   border: activeRow ? '1px solid #046b99' : '1px solid #d9dee3',
   background: activeRow ? '#e6f4fa' : '#fff',
   borderRadius: 4,

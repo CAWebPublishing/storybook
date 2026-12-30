@@ -7,6 +7,7 @@ import { Bar, Button, Form, Modal } from 'storybook/internal/components';
 import { AddIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, UndoIcon } from '@storybook/icons';
 import SelectionIconPicker from '../../components/SelectionIconPicker.jsx';
 import { applyPriorityOrder } from '../../utils/buildArgTypes.js';
+import DeleteStory, { canDeleteStory } from './DeleteStory.jsx';
 
 const CategoryButton = styled('button')(({ theme }) => ({
   display: 'flex',
@@ -169,7 +170,8 @@ export default function IconControls({ saveStory, createStory }) {
   const [globals] = useGlobals();
   const options = useParameter('controls', {});
   const icons = globalThis.__CAWEB_STORYBOOK_OPTIONS__?.iconCatalog;
-  const story = useStorybookApi().getCurrentStoryData();
+  const api = useStorybookApi();
+  const story = api.getCurrentStoryData();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
@@ -260,9 +262,10 @@ export default function IconControls({ saveStory, createStory }) {
         {!groups.length && <p>No controls available.</p>}
       </ControlsContent>
       {error && !creating && <p role="alert" style={{ flexShrink: 0, margin: 8 }}>{error}</p>}
-      {showActions && <ActionsContainer>
+      {(showActions || canDeleteStory(story, options)) && <ActionsContainer>
         <ActionsBar innerStyle={{ flexDirection: 'row-reverse', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <StoryActions>
+            {showActions && <>
             <Button ariaLabel={busy ? 'Saving changes to story' : 'Save changes to story'}
               tooltip={busy ? 'Saving changes to story' : 'Save changes to story'} disabled={busy}
               onClick={() => runAction(saveStory)}><CheckIcon />
@@ -275,10 +278,12 @@ export default function IconControls({ saveStory, createStory }) {
             </Button>}
             <Button ariaLabel="Reset changes" disabled={busy}
               onClick={() => resetArgs()}><UndoIcon /><span>Reset</span></Button>
+            </>}
+            {canDeleteStory(story, options) && <DeleteStory api={api} disabled={busy} />}
           </StoryActions>
-          <StoryInfo><ActionLabel data-short-label="Unsaved changes">
+          {showActions && <StoryInfo><ActionLabel data-short-label="Unsaved changes">
             You modified this story. Do you want to save your changes?
-          </ActionLabel></StoryInfo>
+          </ActionLabel></StoryInfo>}
         </ActionsBar>
       </ActionsContainer>}
       {createStory && <Modal ariaLabel="Create new story" width={350} open={creating}

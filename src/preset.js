@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveProjectOptions } from './options.js';
 import { viteFinal } from './vite.js';
 import { selectionIcons } from './utils/iconCatalog.js';
+import { readProjectAttributes } from './utils/projectAttributes.js';
 
 const require = createRequire(import.meta.url);
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -57,7 +58,10 @@ export function managerHead(existing = '', options = {}) {
     roots: paths.roots.map((root) => path.relative(paths.rootDir, root).split(path.sep).join('/')),
     entry: path.relative(paths.rootDir, paths.entry).split(path.sep).join('/'),
     defaultDirs: options.defaultDirs ?? {},
+    builders: builders(options),
+    divi: options.divi === true,
     iconCatalog,
+    projectAttributes: readProjectAttributes(paths.rootDir),
   };
   const json = JSON.stringify(settings).replace(/</g, '\\u003c');
   return `${existing}<script>globalThis.__CAWEB_STORYBOOK_OPTIONS__=${json};</script>`;
@@ -68,6 +72,7 @@ export function previewHead(existing = '', options = {}) {
   const paths = resolveProjectOptions(options);
   const settings = {
     entry: path.relative(paths.rootDir, paths.entry).split(path.sep).join('/'),
+    projectAttributes: readProjectAttributes(paths.rootDir),
   };
   const json = JSON.stringify(settings).replace(/</g, '\\u003c');
   return `${existing}<script>globalThis.__CAWEB_STORYBOOK_OPTIONS__=${json};</script>`;

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addons, types, useStorybookApi } from 'storybook/manager-api';
 import { guessDirFromTitle } from '../attribute-builder/formModel.js';
+import BuilderTarget from '../shared/BuilderTarget.jsx';
 import { SCSS_PREVIEW_EVENT, SCSS_PREVIEW_CLEAR_EVENT, SCSS_PREVIEW_READY_EVENT } from '../shared/events.js';
 import { addNestedRule, addRule, parseStyles, removeRule, updateRule, validateSelector } from './model.js';
 import { ElementOutputPreview } from './ElementOutputPreview.jsx';
 import config from './builder.json';
 import {
-  formStyle, fieldStyle, inputStyle, legendStyle, toolbarStyle, textareaStyle, rowStyle,
+  formStyle, fieldStyle, inputStyle, legendStyle, toolbarStyle, componentToolbarStyle, componentActionsStyle,
+  textareaStyle, rowStyle,
   declarationActionsStyle,
   panelsRowStyle, sidePaneStyle, previewPaneStyle, previewTabsStyle, previewTabButtonStyle,
 } from './styles.js';
@@ -24,29 +26,32 @@ async function request(url, options) {
 }
 
 /** Render the SCSS editor, draft preview, and save controls. */
-function ScssBuilderPanel() {
+function ScssBuilderPanel({ attributeTarget }) {
   const api = useStorybookApi();
   const story = api.getCurrentStoryData();
   const storyId = story?.id || '';
   const storyTitle = story?.title || '';
+  const targetDir = attributeTarget?.componentDir ??
+    guessDirFromTitle(storyTitle, globalThis.__CAWEB_STORYBOOK_OPTIONS__?.defaultDirs?.scss ?? '');
   const formRef = useRef(null);
   const owner = useRef(null);
   if (!owner.current) owner.current = `scss-builder-${++nextOwner}`;
   const loadSequence = useRef(0);
   const [isWide, setIsWide] = useState(true);
-  const [componentDir, setComponentDir] = useState(globalThis.__CAWEB_STORYBOOK_OPTIONS__?.defaultDirs?.scss ?? config.panel.defaultDir);
+  const [componentDir, setComponentDir] = useState('');
   const [loadedDir, setLoadedDir] = useState('');
   const [source, setSource] = useState('');
   const [saved, setSaved] = useState('');
   const [revision, setRevision] = useState('');
   const [status, setStatus] = useState('');
   const [previewError, setPreviewError] = useState('');
-  const [live, setLive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(-1);
   const [selector, setSelector] = useState('');
   const [declarations, setDeclarations] = useState([]);
   const [editing, setEditing] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState('');
+  const [previewRevision, setPreviewRevision] = useState(0);
   const dirty = Boolean(loadedDir) && source !== saved;
   const sectionName = loadedDir ? `caweb-${loadedDir.split('/').filter(Boolean).pop()}` : '';
 
@@ -90,12 +95,21 @@ function ScssBuilderPanel() {
 
   useEffect(() => {
     if (!storyTitle) return undefined;
-    const dir = guessDirFromTitle(storyTitle);
+    const dir = targetDir;
     setComponentDir(dir);
     setLoadedDir('');
-    load(dir);
+    setSource('');
+    setSaved('');
+    setRevision('');
+    setSelected(-1);
+    if (dir) {
+      load(dir);
+    } else {
+      setBusy(false);
+      setStatus('No component directory for this story. Enter a directory and select Load.');
+    }
     return () => { loadSequence.current += 1; };
-  }, [storyId, storyTitle, load]);
+  }, [storyId, storyTitle, targetDir, load]);
 
   useEffect(() => {
     const rule = parsed.rules[selected];
@@ -126,13 +140,26 @@ function ScssBuilderPanel() {
       if (payload?.storyId === storyId && payload.error) setPreviewError(payload.error);
     };
     const onReady = (payload) => {
-      if (payload?.storyId === storyId && preview && owners.get(storyId) === ownerId) {
+      if (payload?.storyId !== storyId || payload.request) return;
+      const entry = typeof payload.entry === 'string' ? payload.entry : '';
+      if (entry !== previewEntry) {
+        clear();
+        setPreviewEntry(entry);
+        return;
+      }
+      if (payload.changed) {
+        setPreviewRevision((current) => current + 1);
+        return;
+      }
+      if (preview && owners.get(storyId) === ownerId) {
+        setPreviewError('');
         channel.emit(SCSS_PREVIEW_EVENT, { storyId, ownerId, ...preview });
       }
     };
     channel.on(SCSS_PREVIEW_READY_EVENT, onReady);
     channel.on(SCSS_PREVIEW_CLEAR_EVENT, onClear);
-    if (!dirty || !live || parsed.error) {
+    channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId, request: true });
+    if (!dirty || parsed.error) {
       clear();
       if (parsed.error && dirty) setPreviewError(parsed.error);
       else setPreviewError('');
@@ -148,10 +175,10 @@ function ScssBuilderPanel() {
         const result = await request('/__caweb/scss/preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ componentDir: loadedDir, source }),
+          body: JSON.stringify({ componentDir: loadedDir, source, entry: previewEntry }),
         });
         if (!active || owners.get(storyId) !== ownerId) return;
-        preview = { css: result.css, stylesheet: result.stylesheet };
+        preview = { css: result.css, stylesheet: result.stylesheet, entry: previewEntry };
         channel.emit(SCSS_PREVIEW_EVENT, { storyId, ownerId, ...preview });
       } catch (err) {
         if (!active) return;
@@ -165,7 +192,7 @@ function ScssBuilderPanel() {
       channel.off(SCSS_PREVIEW_READY_EVENT, onReady);
       channel.off(SCSS_PREVIEW_CLEAR_EVENT, onClear);
     };
-  }, [storyId, dirty, live, source, loadedDir, parsed.error]);
+  }, [storyId, dirty, source, loadedDir, parsed.error, previewEntry, previewRevision]);
 
   useEffect(() => () => {
     const ownerId = owner.current;
@@ -217,22 +244,23 @@ function ScssBuilderPanel() {
 
   return (
     <div ref={formRef} style={formStyle}>
-      <div style={toolbarStyle}>
+      <div style={componentToolbarStyle}>
         <label style={{ ...fieldStyle, flex: '1 1 260px' }}>
           Component directory
           <input style={inputStyle} value={componentDir} onChange={(event) => setComponentDir(event.target.value)} />
         </label>
-        <button type="button" disabled={busy} onClick={() => {
-          if (!dirty || window.confirm('Discard unsaved SCSS changes?')) load(componentDir);
-        }}>Load</button>
-        <button type="button" disabled={busy || !dirty || Boolean(parsed.error) || componentDir.trim() !== loadedDir} onClick={save}>Save</button>
-        <button type="button" disabled={busy || !dirty} onClick={() => {
-          if (window.confirm('Discard unsaved SCSS changes?')) {
-            setSource(saved);
-            setStatus('Discarded unsaved changes.');
-          }
-        }}>Discard</button>
-        <label><input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)} /> Live preview</label>
+        <div style={componentActionsStyle}>
+          <button type="button" disabled={busy} onClick={() => {
+            if (!dirty || window.confirm('Discard unsaved SCSS changes?')) load(componentDir);
+          }}>Load</button>
+          <button type="button" disabled={busy || !dirty || Boolean(parsed.error) || componentDir.trim() !== loadedDir} onClick={save}>Save</button>
+          <button type="button" disabled={busy || !dirty} onClick={() => {
+            if (window.confirm('Discard unsaved SCSS changes?')) {
+              setSource(saved);
+              setStatus('Discarded unsaved changes.');
+            }
+          }}>Discard</button>
+        </div>
         <span role="status">{status}{dirty ? ' Unsaved changes.' : ''}</span>
         {loadedDir && <small>Editing: {loadedDir}/styles.scss</small>}
       </div>
@@ -323,7 +351,7 @@ addons.register(ADDON_ID, () => {
     type: types.PANEL,
     title: config.panel.title,
     render: ({ active }) => (
-      <div hidden={!active} style={{ height: '100%' }}><ScssBuilderPanel /></div>
+      <div hidden={!active} style={{ height: '100%' }}><BuilderTarget><ScssBuilderPanel /></BuilderTarget></div>
     ),
   });
 });

@@ -165,3 +165,109 @@ test('SCSS element output reloads on directory changes and reports loading error
   assert.equal(app.find('pre').length, 1);
   app.unmount();
 });
+
+test('SCSS element output includes project bindings from the elements endpoint', async () => {
+  const app = await createPreviewHarness();
+  app.setData({
+    elements: [{ tag: 'p', text: '{{project.logo}} {{logo}}', children: [] }],
+    attributes: {},
+    projectAttributes: { logo: 'project-logo' },
+  });
+  app.story.args.logo = 'component-logo';
+  await app.settle();
+  assert.match(app.find('pre')[0].props.children, /project-logo component-logo/);
+  app.find('button')[1].props.onClick();
+  app.flush();
+  assert.match(app.find('pre')[0].props.children, /project-logo/);
+  app.unmount();
+});
+
+test('SCSS element output resolves nested project attributes', async () => {
+  const app = await createPreviewHarness();
+  app.setData({
+    elements: [{ tag: 'p', text: '{{project.google.search}}', children: [] }],
+    attributes: {},
+    projectAttributes: { google: { search: 'nested-search-id' } },
+  });
+  await app.settle();
+  assert.match(app.find('pre')[0].props.children, /nested-search-id/);
+  app.find('button')[1].props.onClick();
+  app.flush();
+  assert.match(app.find('pre')[0].props.children, /nested-search-id/);
+  app.unmount();
+});
+
+test('SCSS element output applies saved project visibility', async () => {
+  const app = await createPreviewHarness();
+  const elements = [{ tag: 'p', text: 'Visible', visibility: { attr: 'project.enabled', source: 'project', when: true }, children: [] }];
+  app.story.args['project.enabled'] = true;
+  app.setData({ elements, attributes: {}, projectAttributes: { enabled: false } });
+  await app.settle();
+  assert.doesNotMatch(app.find('pre')[0].props.children, /Visible/);
+  app.setData({ elements, attributes: {}, projectAttributes: { enabled: true } });
+  app.channel.emit('caweb/element-builder/saved', { componentDir: 'src/components/card' });
+  await app.settle();
+  assert.match(app.find('pre')[0].props.children, /Visible/);
+  app.find('button')[1].props.onClick();
+  app.flush();
+  assert.match(app.find('pre')[0].props.children, /\{true &&/);
+  app.unmount();
+});
+
+test('SCSS element output renders and refreshes saved nested component references', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-element-nested-output-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const componentDir = 'src/semantics/header';
+  const dir = path.join(root, componentDir);
+  const child = path.join(dir, 'utility-header');
+  fs.mkdirSync(child, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'attributes.json'), JSON.stringify({ heading: { type: 'string' } }));
+  fs.writeFileSync(path.join(dir, 'default-attributes.json'), JSON.stringify({ heading: 'Default' }));
+  fs.writeFileSync(path.join(child, 'attributes.json'), JSON.stringify({ label: { type: 'string' } }));
+  fs.writeFileSync(path.join(child, 'default-attributes.json'), JSON.stringify({ label: 'Utility' }));
+  fs.writeFileSync(path.join(child, 'utility-header.html'), '<a>{{label}}</a>');
+  fs.writeFileSync(path.join(child, 'utility-header.jsx'), 'export default function UtilityHeader(props) { return <a>{props.label}</a>; }');
+  const nodes = [{ id: 'root', tag: 'header', text: '{{heading}}', children: [{
+    id: 'utility', tag: 'div', component: `${componentDir}/utility-header`, bindings: { label: 'heading' }, children: [],
+  }] }];
+  fs.writeFileSync(path.join(dir, 'elements.json'), JSON.stringify(nodes));
+
+  const routes = {};
+  registerElementsMiddleware({ get: (route, handler) => { routes[route] = handler; }, post() {} }, { rootDir: root });
+  let data;
+  const response = { setHeader() {}, end: (content) => { data = JSON.parse(content); } };
+  const load = () => {
+    routes['/__caweb/elements']({ url: `/__caweb/elements?componentDir=${encodeURIComponent(componentDir)}` }, response);
+    assert.equal(response.statusCode, 200, data.error);
+    return data;
+  };
+  const app = await createPreviewHarness();
+  t.after(() => app.unmount());
+  app.story.args.heading = 'Live heading';
+  app.setData(load());
+  app.setProps({ storyId: 'card-story', componentDir });
+  await app.settle();
+  let output = app.find('pre')[0].props.children;
+  assert.match(output, /Live heading/);
+  assert.match(output, /<include src="semantics\/header\/utility-header\/utility-header\.html"/);
+  assert.match(output, /caweb-bindings="\{&quot;label&quot;:&quot;heading&quot;\}"/);
+
+  app.find('button')[1].props.onClick();
+  app.flush();
+  output = app.find('pre')[0].props.children;
+  assert.match(output, /import __CawebNested0 from "\.\/utility-header\/utility-header\.jsx"/);
+  assert.match(output, /__cawebNestedProps\(values, "utility", \{"label":"heading"\}\)/);
+
+  nodes[0].children[0].id = 'updated';
+  fs.writeFileSync(path.join(dir, 'elements.json'), JSON.stringify(nodes));
+  const updated = load();
+  app.setData(updated);
+  app.channel.emit('caweb/element-builder/saved', { componentDir });
+  await app.settle();
+  assert.match(app.find('pre')[0].props.children, /__cawebNestedProps\(values, "updated"/);
+
+  app.setData({ ...updated, nested: { ...updated.nested, references: [] } });
+  app.channel.emit('caweb/element-builder/saved', { componentDir });
+  await app.settle();
+  assert.match(app.find('pre')[0].props.children, /Missing nested component reference/);
+});

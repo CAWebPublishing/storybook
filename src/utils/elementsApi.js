@@ -2,13 +2,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveProjectOptions } from '../options.js';
-import {
-  collectClassnameExpressions,
-  conditionExpression,
-} from './classnameRules.js';
-import { EMPTY_STYLE_REF_EXPRESSION, interpolatedTextExpression, resolveStyleObject, styleObjectExpression } from './interpolation.js';
-import { boundTagExpression, getMetadataBindingKey, validateHtmlAttrName, validateNode } from '../addons/element-builder/enforcement.js';
+import { collectClassnameExpressions, evaluateClassnames } from './classnameRules.js';
+import { EMPTY_STYLE_REF_EXPRESSION, INTERPOLATION_RE, SINGLE_INTERPOLATION_RE, bindingExpression, interpolatedTextExpression, projectAttribute, resolveStyleObject, styleObjectExpression } from './interpolation.js';
+import { readProjectAttributes } from './projectAttributes.js';
+import { isProjectCondition, matchesVisibility, visibilityExpression } from './conditions.js';
+import { boundTagExpression, getMetadataBindingKey, resolveTagName, validateHtmlAttrName, validateNode } from '../addons/element-builder/enforcement.js';
+import { flattenTree, previewHtml } from '../addons/element-builder/treeModel.js';
 import { withInnerText } from './elementContent.js';
+import { nestedHtmlBindings, nestedPrefix, nestedProjectValues } from './nestedComponents.js';
+import { itemField, repeatItems, repeatProjectItems } from './itemBindings.js';
+import { assertLocalComponentFiles, isInsideComponentRoots, listNestedComponents, readNestedComponent, resolveNestedReferences } from './nestedComponentFiles.js';
+import { applyFileChanges } from './attributesApi.js';
 
 export { validateNode };
 
@@ -64,15 +68,9 @@ const REACT_ATTR_MAP = {
   usemap: 'useMap',
 };
 
-const INTERPOLATION_RE = /\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}/g;
-const SINGLE_INTERPOLATION_RE = /^\{\{\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\}\}$/;
-
 /** Check whether a target directory is inside a configured component root. */
 function isInsideAllowedRoot(targetDir, roots) {
-  const resolved = path.resolve(targetDir);
-  return roots.some(
-    (root) => resolved === root || resolved.startsWith(`${root}${path.sep}`)
-  );
+  return isInsideComponentRoots(targetDir, roots);
 }
 
 /** Send a JSON response without allowing caches to retain editor state. */
@@ -155,12 +153,18 @@ function formatStyleObject(styleObj) {
 }
 
 /** Format one custom attribute for generated HTML, handling boolean attributes. */
-function formatHtmlAttrPart(rawName, rawVal) {
+function formatHtmlAttrPart(rawName, rawVal, project, defaults) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
   if (!name || validateHtmlAttrName(name)) return null;
+  if (rawVal && typeof rawVal === 'object') {
+    if (!matchesVisibility(rawVal, defaults, project)) return null;
+    rawVal = rawVal.value;
+  }
 
   if (BOOLEAN_HTML_ATTRS.has(lower)) {
+    const single = typeof rawVal === 'string' && rawVal.trim().match(SINGLE_INTERPOLATION_RE);
+    if (single && single[1].startsWith('project.')) rawVal = Boolean(projectAttribute(single[1], project));
     const normalized = String(rawVal ?? '').trim().toLowerCase();
     if (rawVal === false || normalized === 'false') return null;
     if (rawVal === true || normalized === '' || normalized === 'true') {
@@ -172,11 +176,18 @@ function formatHtmlAttrPart(rawName, rawVal) {
 }
 
 /** Format one custom attribute as JSX source with value interpolation. */
-function formatJsxHtmlAttr(rawName, rawVal) {
+function formatJsxHtmlAttr(rawName, rawVal, project) {
   const name = rawName.trim();
   const lower = name.toLowerCase();
   if (!name || validateHtmlAttrName(name)) return null;
   const jsxName = toReactAttrName(name);
+  if (rawVal && typeof rawVal === 'object') {
+    const formatted = formatJsxHtmlAttr(name, rawVal.value, project);
+    if (!formatted) return null;
+    const value = formatted.slice(formatted.indexOf('=') + 1);
+    const expression = value.startsWith('{') ? value.slice(1, -1) : value;
+    return `${jsxName}={${visibilityExpression(rawVal, project)} ? ${expression} : undefined}`;
+  }
 
   if (BOOLEAN_HTML_ATTRS.has(lower)) {
     if (rawVal === true) return `${jsxName}={true}`;
@@ -184,7 +195,7 @@ function formatJsxHtmlAttr(rawName, rawVal) {
     const trimmed = String(rawVal ?? '').trim();
     const singleMatch = trimmed.match(SINGLE_INTERPOLATION_RE);
     if (singleMatch) {
-      return `${jsxName}={Boolean(values.${singleMatch[1]})}`;
+      return `${jsxName}={Boolean(${bindingExpression(singleMatch[1], project)})}`;
     }
     if (trimmed === '' || trimmed.toLowerCase() === 'true') {
       return `${jsxName}={true}`;
@@ -197,34 +208,61 @@ function formatJsxHtmlAttr(rawName, rawVal) {
   const strVal = String(rawVal ?? '');
   const singleMatch = strVal.trim().match(SINGLE_INTERPOLATION_RE);
   if (singleMatch) {
-    return `${jsxName}={values.${singleMatch[1]} ?? ''}`;
+    return `${jsxName}={${bindingExpression(singleMatch[1], project)}}`;
   }
   if (INTERPOLATION_RE.test(strVal)) {
     INTERPOLATION_RE.lastIndex = 0;
-    const escaped = strVal
-      .replace(/\\/g, '\\\\')
-      .replace(/`/g, '\\`')
-      .replace(/\$\{/g, '\\${')
-      .replace(INTERPOLATION_RE, (_, key) => `\${values.${key} ?? ''}`);
-    return `${jsxName}={\`${escaped}\`}`;
+    return `${jsxName}={${interpolatedTextExpression(strVal, project)}}`;
   }
   return `${jsxName}=${JSON.stringify(strVal)}`;
 }
 
 /** Render one element node and its descendants as formatted HTML. */
-export function renderNodeToHtml(node, depth = 0, attributes = {}) {
+export function renderNodeToHtml(node, depth = 0, attributes = {}, project = {}, references = [], defaults = {}) {
   const indent = '  '.repeat(depth);
-  const tag = node.tag.trim().toLowerCase();
+  if (node.visibility && isProjectCondition(node.visibility) && !matchesVisibility(node.visibility, defaults, project)) return '';
+  if (node.repeat) {
+    const { repeat, ...template } = node;
+    const items = node.repeatSource === 'project' ? repeatProjectItems(project, repeat) : repeatItems(defaults, repeat);
+    return items.map((item) =>
+      previewHtml([template], { ...defaults, item }, depth, attributes, false, project, references)
+        .replace(/\{/g, '&#123;').replace(/\}/g, '&#125;'))
+      .filter(Boolean).join('\n');
+  }
+  if (node.component) {
+    const ref = references.find((item) => item.id === node.id);
+    if (!ref) throw new Error(`Missing nested component reference: ${node.component}`);
+    let bindings = escapeAttr(JSON.stringify(nestedHtmlBindings(node.bindings, project)));
+    if (Object.values(node.bindings || {}).some((binding) => typeof binding === 'object')) {
+      bindings = bindings.replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
+    }
+    return `${indent}<include src="${escapeAttr(ref.htmlPath)}" caweb-prefix="${escapeAttr(nestedPrefix(node.id))}" caweb-bindings="${bindings}"></include>`;
+  }
+  const tag = node.tagBindSource === 'project'
+    ? resolveTagName(node.tag, projectAttribute(node.tagBind, project)) : node.tag.trim().toLowerCase();
   const attrs = node.attrs || {};
   const inheritedAttrs = attributes[getMetadataBindingKey(node)]?.attrs || {};
   const attrParts = [];
 
+  const projectClasses = (classnames, attributeKey, defaultSource) =>
+    (Array.isArray(classnames) ? classnames : []).flatMap((rule) =>
+      typeof rule === 'object' && rule && (rule.source === 'project' || (!rule.attr && defaultSource === 'project'))
+        ? evaluateClassnames([rule], defaults, attributeKey, { project, defaultSource }) : []);
   const classList = [attrs.classnames, inheritedAttrs.classnames].flatMap((classnames) =>
     Array.isArray(classnames) ? classnames.filter((c) => typeof c === 'string' && c.trim())
       : typeof classnames === 'string' && classnames.trim() ? [classnames.trim()] : []);
+  const projectClassList = [
+    ...projectClasses(attrs.classnames, node.classBind || node.bind, node.classBind ? node.classBindSource : node.bindSource),
+    ...projectClasses(inheritedAttrs.classnames, getMetadataBindingKey(node)),
+    ...(depth === 0 ? projectClasses(attributes.attrs?.classnames) : []),
+  ];
 
-  if (classList.length > 0) {
-    attrParts.push(`class="${escapeAttr(classList.join(' '))}"`);
+  if (classList.length > 0 || projectClassList.length > 0) {
+    const classes = [
+      ...classList.map(escapeAttr),
+      ...projectClassList.map((value) => escapeAttr(value).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;')),
+    ];
+    attrParts.push(`class="${classes.join(' ')}"`);
   }
   const resolvedId = inheritedAttrs.id || attrs.id;
   if (typeof resolvedId === 'string' && resolvedId.trim()) {
@@ -232,14 +270,14 @@ export function renderNodeToHtml(node, depth = 0, attributes = {}) {
   }
   const mergedStyle = { ...(inheritedAttrs.style || {}), ...(attrs.style || {}) };
   if (Object.keys(mergedStyle).length > 0) {
-    const inlineStyle = formatStyleObject(resolveStyleObject(mergedStyle));
+    const inlineStyle = formatStyleObject(resolveStyleObject(mergedStyle, undefined, project));
     if (inlineStyle) {
       attrParts.push(`style="${escapeAttr(inlineStyle)}"`);
     }
   }
   if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
     for (const [attrName, attrVal] of Object.entries(node.htmlAttrs)) {
-      const formatted = formatHtmlAttrPart(attrName, attrVal);
+      const formatted = formatHtmlAttrPart(attrName, attrVal, project, defaults);
       if (formatted) attrParts.push(formatted);
     }
   }
@@ -250,17 +288,28 @@ export function renderNodeToHtml(node, depth = 0, attributes = {}) {
   }
 
   const children = Array.isArray(node.children) ? node.children : [];
-  const text = typeof node.text === 'string' ? node.text : '';
+  const fallbackText = typeof node.text === 'string' ? node.text : '';
+  const projectText = node.bindSource === 'project' ? String(projectAttribute(node.bind, project)) : '';
+  const text = projectText || fallbackText;
+  const safeText = projectText
+    ? escapeHtml(text).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;') : escapeHtml(text);
 
   if (children.length === 0) {
-    return `${indent}${openTag}${escapeHtml(text)}</${tag}>`;
+    return `${indent}${openTag}${safeText}</${tag}>`;
   }
 
   const lines = [`${indent}${openTag}`];
-  lines.push(...withInnerText(node, children.map((child) => renderNodeToHtml(child, depth + 1, attributes)),
-    text.trim() ? `${indent}  ${escapeHtml(text)}` : undefined));
+  lines.push(...withInnerText(node, children.map((child) => renderNodeToHtml(child, depth + 1, attributes, project, references, defaults)),
+    text.trim() ? `${indent}  ${safeText}` : undefined).filter(Boolean));
   lines.push(`${indent}</${tag}>`);
   return lines.join('\n');
+}
+
+/** Embed project values in HTML without interpreting their contents as template tokens. */
+export function embedProjectHtml(html, project = {}) {
+  return html.replace(INTERPOLATION_RE, (token, key) => key.startsWith('project.')
+    ? escapeAttr(projectAttribute(key, project)).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;')
+    : token);
 }
 
 /** Render one element node and its descendants as JSX source. */
@@ -269,12 +318,32 @@ function renderNodeToJsx(
   attributes = {},
   depth = 2,
   isRoot = false,
-  tagBindings = []
+  tagBindings = [],
+  project = {},
+  references = []
 ) {
   const indent = '  '.repeat(depth);
+  if (node.repeat) {
+    const { repeat, ...template } = node;
+    const repeatValues = node.repeatSource === 'project'
+      ? `{ [${JSON.stringify(repeat)}]: JSON.parse(${JSON.stringify(JSON.stringify(repeatProjectItems(project, repeat)))}) }` : 'values';
+    return `${indent}{__cawebRepeatItems(${repeatValues}, ${JSON.stringify(repeat)}).map((item, index) => (\n` +
+      `${indent}  <__CawebRepeatFragment key={index}>\n` +
+      `${indent}    {((values) => <>\n${renderNodeToJsx(template, attributes, depth + 3, isRoot, tagBindings, project, references)}\n` +
+      `${indent}    </>)({ ...values, item })}\n${indent}  </__CawebRepeatFragment>\n${indent}))}`;
+  }
   if (node.visibility) {
     const { visibility, ...unconditionalNode } = node;
-    return `${indent}{${conditionExpression(visibility)} && (\n${renderNodeToJsx(unconditionalNode, attributes, depth + 1, isRoot, tagBindings)}\n${indent})}`;
+    return `${indent}{${visibilityExpression(visibility, project)} && (\n${renderNodeToJsx(unconditionalNode, attributes, depth + 1, isRoot, tagBindings, project, references)}\n${indent})}`;
+  }
+  if (node.component) {
+    const index = references.findIndex((ref) => ref.id === node.id);
+    if (index < 0) throw new Error(`Missing nested component reference: ${node.component}`);
+    const projectValues = nestedProjectValues(node.bindings, project);
+    const snapshot = Object.keys(projectValues).length ? `, JSON.parse(${JSON.stringify(JSON.stringify(projectValues))})` : '';
+    const bindings = JSON.stringify(node.bindings || {});
+    const bindingExpression = snapshot ? `JSON.parse(${JSON.stringify(bindings)})` : bindings;
+    return `${indent}<__CawebNested${index} {...__cawebNestedProps(values, ${JSON.stringify(node.id)}, ${bindingExpression}${snapshot})} />`;
   }
   const fallbackTag = node.tag.trim().toLowerCase();
   const tagBindKey =
@@ -286,12 +355,14 @@ function renderNodeToJsx(
   if (tagBindKey && !VOID_TAGS.has(fallbackTag)) {
     jsxTag = `Tag${tagBindings.length}`;
     tagBindings.push(
-      `const ${jsxTag} = ${boundTagExpression(fallbackTag, tagBindKey)};`
+      `const ${jsxTag} = ${boundTagExpression(fallbackTag, tagBindKey, node.tagBindSource, project)};`
     );
   }
 
   const attrs = node.attrs || {};
   const bindKey = typeof node.bind === 'string' && node.bind.trim() ? node.bind.trim() : '';
+  const binding = node.bindSource === 'project'
+    ? JSON.stringify(String(projectAttribute(bindKey, project))) : `values.${bindKey}`;
   const metadataKey = getMetadataBindingKey(node);
   const boundDef = metadataKey && attributes[metadataKey] ? attributes[metadataKey] : null;
   const rootAttrs = isRoot && attributes.attrs && typeof attributes.attrs === 'object'
@@ -299,9 +370,11 @@ function renderNodeToJsx(
     : null;
 
   const classExprs = [
-    ...collectClassnameExpressions(rootAttrs?.classnames, null),
-    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null),
-    ...collectClassnameExpressions(boundDef?.attrs?.classnames, metadataKey || null),
+    ...collectClassnameExpressions(rootAttrs?.classnames, null, { project }),
+    ...collectClassnameExpressions(attrs.classnames, node.classBind?.trim() || bindKey || null, {
+      project, defaultSource: node.classBind?.trim() ? node.classBindSource : node.bindSource,
+    }),
+    ...collectClassnameExpressions(boundDef?.attrs?.classnames, metadataKey || null, { project }),
   ];
 
   if (isRoot) {
@@ -315,7 +388,7 @@ function renderNodeToJsx(
 
   const resolvedId = boundDef?.attrs?.id || attrs.id || rootAttrs?.id || '';
   if (resolvedId) {
-    const idExpression = typeof resolvedId === 'string' ? interpolatedTextExpression(resolvedId) : null;
+    const idExpression = typeof resolvedId === 'string' ? interpolatedTextExpression(resolvedId, project) : null;
     jsxProps.push(`id={${idExpression ?? JSON.stringify(resolvedId)}}`);
   }
 
@@ -325,13 +398,13 @@ function renderNodeToJsx(
     ...(attrs.style || {}),
   };
   if (Object.keys(mergedStyle).length > 0) {
-    const style = styleObjectExpression(mergedStyle);
+    const style = styleObjectExpression(mergedStyle, project);
     if (style !== '{}') jsxProps.push(`style={${style}}`, `ref={${EMPTY_STYLE_REF_EXPRESSION}}`);
   }
 
   if (node.htmlAttrs && typeof node.htmlAttrs === 'object') {
     for (const [attrName, attrVal] of Object.entries(node.htmlAttrs)) {
-      const formatted = formatJsxHtmlAttr(attrName, attrVal);
+      const formatted = formatJsxHtmlAttr(attrName, attrVal, project);
       if (formatted) jsxProps.push(formatted);
     }
   }
@@ -344,14 +417,14 @@ function renderNodeToJsx(
 
   const children = Array.isArray(node.children) ? node.children : [];
   const text = typeof node.text === 'string' ? node.text : '';
-  const textExpression = interpolatedTextExpression(text);
+  const textExpression = interpolatedTextExpression(text, project);
+  const boundContent = itemField(bindKey)
+    ? `__cawebItemContent(values, ${JSON.stringify(bindKey)}, ${textExpression ?? JSON.stringify(text)})`
+    : text ? `${binding} || ${textExpression ?? JSON.stringify(text)}` : `${binding} ?? ''`;
 
   if (children.length === 0) {
     if (bindKey) {
-      const content = text
-        ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}`
-        : `{values.${bindKey} ?? ''}`;
-      return `${indent}${openTag}${content}</${jsxTag}>`;
+      return `${indent}${openTag}{${boundContent}}</${jsxTag}>`;
     }
     return `${indent}${openTag}${textExpression ? `{${textExpression}}` : escapeHtml(text)}</${jsxTag}>`;
   }
@@ -359,27 +432,27 @@ function renderNodeToJsx(
   const lines = [`${indent}${openTag}`];
   let content;
   if (bindKey) {
-    content = `${indent}  ${text ? `{values.${bindKey} || ${textExpression ?? JSON.stringify(text)}}` : `{values.${bindKey} ?? ''}`}`;
+    content = `${indent}  {${boundContent}}`;
   } else if (text.trim()) {
     content = `${indent}  ${textExpression ? `{${textExpression}}` : escapeHtml(text)}`;
   }
   lines.push(...withInnerText(node, children.map((child) =>
-    renderNodeToJsx(child, attributes, depth + 1, false, tagBindings)), content));
+    renderNodeToJsx(child, attributes, depth + 1, false, tagBindings, project, references)), content));
   lines.push(`${indent}</${jsxTag}>`);
   return lines.join('\n');
 }
 
 /** Generate a React component source file from element and attribute metadata. */
-export function renderElementsToJsx(slug, elements, attributes = {}) {
+export function renderElementsToJsx(slug, elements, attributes = {}, project = {}, references = []) {
   const componentName = toPascalCase(slug) || 'Component';
   const tagBindings = [];
   const body =
-    elements.length === 1 && !elements[0].visibility
-      ? renderNodeToJsx(elements[0], attributes, 2, true, tagBindings)
+    elements.length === 1 && !elements[0].visibility && !elements[0].repeat
+      ? renderNodeToJsx(elements[0], attributes, 2, true, tagBindings, project, references)
       : [
           '    <>',
           ...elements.map((el, idx) =>
-            renderNodeToJsx(el, attributes, 3, idx === 0, tagBindings)
+            renderNodeToJsx(el, attributes, 3, idx === 0, tagBindings, project, references)
           ),
           '    </>',
         ].join('\n');
@@ -389,9 +462,14 @@ export function renderElementsToJsx(slug, elements, attributes = {}) {
       ? `${tagBindings.map((line) => `  ${line}`).join('\n')}\n`
       : '';
 
+  const nestedImports = references.map((ref, index) =>
+    `import __CawebNested${index} from ${JSON.stringify(ref.jsxImport)};`).join('\n');
+  const repeatImports = flattenTree(elements).some(({ node }) => node.repeat)
+    ? `import { Fragment as __CawebRepeatFragment } from 'react';\nimport { repeatItems as __cawebRepeatItems, itemValue as __cawebItemValue, itemContent as __cawebItemContent } from '@caweb/storybook/utils/itemBindings.js';\n`
+    : '';
   return `import defaultAttributes from './default-attributes.json';
 import './styles.scss';
-
+${repeatImports}${references.length ? `import { nestedProps as __cawebNestedProps } from '@caweb/storybook/utils/nestedComponents.js';\n${nestedImports}\n` : ''}
 export default function ${componentName}(props) {
   const values = { ...defaultAttributes, ...props };
 ${tagDecls}
@@ -425,7 +503,55 @@ function getDefaultElements(dir) {
  * @param {object} [options={}] Consumer project options.
  */
 export function registerElementsMiddleware(app, options = {}) {
-  const { rootDir, roots } = resolveProjectOptions(options);
+  const paths = resolveProjectOptions(options);
+  const { rootDir, roots } = paths;
+  /** Resolve references and imports for one component's current tree. */
+  const resolveTree = (dir, elements, attributes) => {
+    const defaults = readJsonSafe(path.join(dir, 'default-attributes.json'));
+    const result = resolveNestedReferences(dir, elements, paths, attributes, defaults);
+    result.references = result.references.map((ref) => {
+      const request = path.relative(dir, ref.jsxPath).split(path.sep).join('/');
+      return { ...ref, jsxImport: request.startsWith('.') ? request : `./${request}` };
+    });
+    return result;
+  };
+  app.get('/__caweb/nested-components', (_req, res) => {
+    try {
+      sendJson(res, 200, { components: listNestedComponents(paths) });
+    } catch (error) {
+      sendJson(res, 500, { error: error.message });
+    }
+  });
+  app.get('/__caweb/nested-component', (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      const component = readNestedComponent(url.searchParams.get('componentDir') || '', paths);
+      const file = path.join(component.dir, 'elements.json');
+      const elements = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+      const nested = resolveTree(component.dir, elements, component.attributes);
+      sendJson(res, 200, { ...component, attributes: nested.attributes, defaults: nested.defaults });
+    } catch (error) {
+      sendJson(res, 400, { error: error.message });
+    }
+  });
+  app.post('/__caweb/nested-resolve', async (req, res) => {
+    try {
+      const { componentDir, elements } = await readBody(req);
+      if (!componentDir || !Array.isArray(elements)) throw new Error('componentDir and an elements array are required.');
+      const dir = path.resolve(rootDir, componentDir);
+      if (!isInsideAllowedRoot(dir, roots)) throw new Error('Target directory must be under a configured component root.');
+      assertLocalComponentFiles(dir, ['attributes.json', 'default-attributes.json']);
+      const attributes = readJsonSafe(path.join(dir, 'attributes.json'));
+      const projectAttributes = readProjectAttributes(rootDir);
+      for (const [index, node] of elements.entries()) {
+        const error = validateNode(node, `elements[${index}]`, attributes, undefined, false, projectAttributes);
+        if (error) throw new Error(error);
+      }
+      sendJson(res, 200, resolveTree(dir, elements, attributes));
+    } catch (error) {
+      sendJson(res, 400, { error: error.message });
+    }
+  });
   app.get('/__caweb/elements', (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -444,22 +570,28 @@ export function registerElementsMiddleware(app, options = {}) {
       }
 
       const slug = path.basename(dir);
+      assertLocalComponentFiles(dir, ['elements.json', 'attributes.json', 'default-attributes.json', `${slug}.html`, `${slug}.jsx`]);
       const elementsPath = path.join(dir, 'elements.json');
       const htmlPath = path.join(dir, `${slug}.html`);
       const jsxPath = path.join(dir, `${slug}.jsx`);
       const attributes = readJsonSafe(path.join(dir, 'attributes.json'));
+      const projectAttributes = readProjectAttributes(rootDir);
       const attributeKeys = getAttributeKeys(attributes);
       const elements = fs.existsSync(elementsPath)
         ? JSON.parse(fs.readFileSync(elementsPath, 'utf8'))
         : getDefaultElements(dir);
+      const nested = resolveTree(dir, elements, attributes);
       const html = fs.existsSync(htmlPath)
         ? fs.readFileSync(htmlPath, 'utf8')
-        : `${elements.map((el) => renderNodeToHtml(el)).join('\n')}\n`;
+        : embedProjectHtml(`${elements.map((el) => renderNodeToHtml(el, 0, attributes, projectAttributes, nested.references, nested.defaults)).join('\n')}\n`, projectAttributes);
       const jsx = fs.existsSync(jsxPath)
         ? fs.readFileSync(jsxPath, 'utf8')
-        : renderElementsToJsx(slug, elements, attributes);
+        : renderElementsToJsx(slug, elements, attributes, projectAttributes, nested.references);
 
-      sendJson(res, 200, { elements, html, jsx, attributeKeys, attributes: attributes || {} });
+      sendJson(res, 200, {
+        elements, html, jsx, attributeKeys, attributes: attributes || {}, projectAttributes, nested,
+        requiresOverwriteConfirmation: !fs.existsSync(elementsPath) && (fs.existsSync(htmlPath) || fs.existsSync(jsxPath)),
+      });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
     }
@@ -467,7 +599,7 @@ export function registerElementsMiddleware(app, options = {}) {
 
   app.post('/__caweb/elements', async (req, res) => {
     try {
-      const { componentDir, elements } = await readBody(req);
+      const { componentDir, elements, confirmOverwrite } = await readBody(req);
       if (!componentDir || !Array.isArray(elements) || elements.length === 0) {
         sendJson(res, 400, {
           error: 'componentDir and a non-empty elements array are required.',
@@ -484,28 +616,40 @@ export function registerElementsMiddleware(app, options = {}) {
       }
 
       const slug = path.basename(dir);
+      assertLocalComponentFiles(dir, ['elements.json', 'attributes.json', 'default-attributes.json', `${slug}.html`, `${slug}.jsx`]);
       const attributes = readJsonSafe(path.join(dir, 'attributes.json'));
+      const projectAttributes = readProjectAttributes(rootDir);
       const attributeKeys = getAttributeKeys(attributes);
       for (let i = 0; i < elements.length; i += 1) {
-        const err = validateNode(elements[i], `elements[${i}]`, attributes);
+        const err = validateNode(elements[i], `elements[${i}]`, attributes, undefined, false, projectAttributes);
         if (err) {
           sendJson(res, 400, { error: err });
           return;
         }
       }
 
-      fs.mkdirSync(dir, { recursive: true });
       const elementsPath = path.join(dir, 'elements.json');
       const htmlPath = path.join(dir, `${slug}.html`);
       const jsxPath = path.join(dir, `${slug}.jsx`);
-      const html = `${elements.map((el) => renderNodeToHtml(el, 0, attributes)).join('\n')}\n`;
-      const jsx = renderElementsToJsx(slug, elements, attributes);
+      if (!fs.existsSync(elementsPath) && (fs.existsSync(htmlPath) || fs.existsSync(jsxPath)) && confirmOverwrite !== true) {
+        sendJson(res, 409, { error: 'Existing HTML or JSX is not managed by Element Builder; confirm before overwriting it.' });
+        return;
+      }
+      const original = Object.fromEntries([elementsPath, htmlPath, jsxPath].map((file) =>
+        [file, fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null]));
+      const nested = resolveTree(dir, elements, attributes);
+      const html = embedProjectHtml(`${elements.map((el) => renderNodeToHtml(el, 0, attributes, projectAttributes, nested.references, nested.defaults)).join('\n')}\n`, projectAttributes);
+      const jsx = renderElementsToJsx(slug, elements, attributes, projectAttributes, nested.references);
+      fs.mkdirSync(dir, { recursive: true });
+      applyFileChanges([
+        { path: elementsPath, content: `${JSON.stringify(elements, null, 2)}\n` },
+        { path: htmlPath, content: html },
+        { path: jsxPath, content: jsx },
+      ].map((change) => ({
+        ...change, original: original[change.path],
+      })));
 
-      fs.writeFileSync(elementsPath, `${JSON.stringify(elements, null, 2)}\n`, 'utf8');
-      fs.writeFileSync(htmlPath, html, 'utf8');
-      fs.writeFileSync(jsxPath, jsx, 'utf8');
-
-      sendJson(res, 200, { ok: true, elements, html, jsx, attributeKeys });
+      sendJson(res, 200, { ok: true, elements, html, jsx, attributeKeys, projectAttributes, nested });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
     }

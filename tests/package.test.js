@@ -13,7 +13,7 @@ import { buildSchema } from '@caweb/storybook/schema';
 import { loadPreset, loadAllPresets } from 'storybook/internal/common';
 import { createConfigBridge, createMainConfig } from '@caweb/storybook/config';
 import HtmlInclude from '@caweb/storybook/components/HtmlInclude';
-import { createElement } from 'react';
+import { createElement, createRef, forwardRef } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 const require = createRequire(import.meta.url);
@@ -24,6 +24,21 @@ test('the public HtmlInclude export renders trusted partials with default and se
   assert.equal(renderToStaticMarkup(createElement(HtmlInclude, {
     html, as: 'header', className: 'global-header',
   })), `<header class="global-header">${html}</header>`);
+});
+
+test('the public HtmlInclude export forwards a ref and inline style to its wrapper', () => {
+  const ref = createRef();
+  let receivedRef;
+  /** Capture the wrapper ref while rendering a custom element. */
+  const Wrapper = forwardRef((props, forwardedRef) => {
+    receivedRef = forwardedRef;
+    return createElement('section', props);
+  });
+  const output = renderToStaticMarkup(createElement(HtmlInclude, {
+    html: '<strong>Included markup</strong>', as: Wrapper, ref, style: { display: 'contents' },
+  }));
+  assert.equal(receivedRef, ref);
+  assert.equal(output, '<section style="display:contents"><strong>Included markup</strong></section>');
 });
 
 test('Storybook discovers the preset and loads its docs addon', async (t) => {

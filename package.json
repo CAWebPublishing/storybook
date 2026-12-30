@@ -11,6 +11,7 @@
     "./preview": "./build/preview.js",
     "./components/HtmlInclude": "./build/components/HtmlInclude.js",
     "./components/IconPicker": "./build/components/IconPicker.js",
+    "./components/FriendlyEditor": "./build/components/FriendlyEditor.js",
     "./middleware": "./build/middleware.js",
     "./config": "./build/config.js",
     "./schema": "./build/schema/attributes.js",
@@ -29,7 +30,8 @@
     "CHANGELOG.md"
   ],
   "bin": {
-    "caweb-schema": "bin/caweb-schema.js"
+    "caweb-schema": "bin/caweb-schema.js",
+    "caweb-divi": "bin/caweb-divi.js"
   },
   "scripts": {
     "build": "webpack --config webpack.config.js",
@@ -48,6 +50,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@babel/parser": "^8.1.9",
     "@storybook/addon-docs": "11.1.0",
     "handlebars": "^4.7.10",
     "parse5": "^8.1.1",

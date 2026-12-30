@@ -31,7 +31,14 @@ export function ElementOutputPreview({ storyId, componentDir }) {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
         if (!active || current !== sequence) return;
-        setSaved({ storyId, componentDir, elements: data.elements, attributes: data.attributes || {} });
+        setSaved({
+          storyId,
+          componentDir,
+          elements: data.elements,
+          attributes: data.attributes || {},
+          projectAttributes: data.projectAttributes || {},
+          references: data.nested?.references || [],
+        });
         setError('');
       } catch (err) {
         if (active && current === sequence) {
@@ -69,7 +76,17 @@ export function ElementOutputPreview({ storyId, componentDir }) {
 
   const current = saved?.storyId === storyId && saved.componentDir === componentDir ? saved : null;
   const slug = componentDir.split('/').filter(Boolean).pop() || 'component';
-  const nodes = current ? previewableElements(current.elements, current.attributes, args) : [];
+  const nodes = current ? previewableElements(current.elements, current.attributes, args, false, current.projectAttributes) : [];
+  let output = '';
+  if (current) {
+    try {
+      output = mode === 'jsx'
+        ? previewJsx(slug, nodes, current.attributes, args, current.projectAttributes, current.references)
+        : previewHtml(nodes, args, 0, current.attributes, true, current.projectAttributes, current.references);
+    } catch (err) {
+      output = `Element preview error: ${err.message}`;
+    }
+  }
 
   return (
     <fieldset style={{ ...fieldsetStyle, gridColumn: '1 / -1' }}>
@@ -79,9 +96,7 @@ export function ElementOutputPreview({ storyId, componentDir }) {
         <button type="button" onClick={() => setMode('jsx')} style={previewTabButtonStyle(mode === 'jsx')}>{slug}.jsx</button>
       </div>
       {error && <small role="alert">Element preview error: {error}</small>}
-      {current && <pre style={previewPreStyle}>{mode === 'jsx'
-        ? previewJsx(slug, nodes, current.attributes, args)
-        : previewHtml(nodes, args, 0, current.attributes)}</pre>}
+      {current && <pre style={previewPreStyle}>{output}</pre>}
       {!current && !error && <small>Loading element output...</small>}
     </fieldset>
   );

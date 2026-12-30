@@ -11,6 +11,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
     const originals = new Map();
     let stylesheet;
     let owner;
+    let activeEntry;
 
     /** Resolve Vite's injected stylesheet identifier to a normalized path. */
     const viteStylesheet = (node) => {
@@ -40,6 +41,11 @@ export function scssBuilderPreviewDecorator(Story, context) {
       options.entry && matchesStylesheet(node, options.entry);
     const trackedStylesheets = () =>
       document.querySelectorAll('style[data-caweb-main-styles], style[data-caweb-stylesheet], style[data-vite-dev-id]');
+    /** Prefer the last marked entry, which can temporarily override the default. */
+    const currentEntry = () => {
+      const entries = document.querySelectorAll('style[data-caweb-scss-entry]');
+      return entries.length ? entries[entries.length - 1].getAttribute('data-caweb-scss-entry') : '';
+    };
 
     /** Restore the media attributes changed while the draft was applied. */
     const restoreOriginals = () => {
@@ -72,6 +78,7 @@ export function scssBuilderPreviewDecorator(Story, context) {
     /** Apply a valid draft after confirming its target stylesheets exist. */
     const show = (payload) => {
       if (payload?.storyId !== context.id || typeof payload.css !== 'string') return;
+      if (payload.entry !== undefined && payload.entry !== currentEntry()) return;
       if (typeof payload.stylesheet !== 'string' || !payload.stylesheet ||
           ![...trackedStylesheets()].some(isMainStylesheet)) {
         channel.emit(SCSS_PREVIEW_CLEAR_EVENT, {
@@ -90,15 +97,35 @@ export function scssBuilderPreviewDecorator(Story, context) {
       style.textContent = payload.css;
       applyStyles();
     };
-    const observer = new MutationObserver(applyStyles);
-    observer.observe(document.head, { childList: true });
+    /** Tell the manager which explicitly marked entry supplies the active palette. */
+    const ready = (changed = false) => {
+      const entry = currentEntry();
+      const entryChanged = entry !== activeEntry;
+      activeEntry = entry;
+      channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: context.id, entry, changed: changed || entryChanged });
+    };
+    const observer = new MutationObserver((records) => {
+      applyStyles();
+      const changed = records.some((record) =>
+        record.target.nodeType === 1 && record.target.hasAttribute('data-caweb-scss-entry') ||
+        [...record.addedNodes, ...record.removedNodes].some((node) =>
+          node.nodeType === 1 && node.hasAttribute('data-caweb-scss-entry')));
+      if (changed) ready(true);
+    });
+    observer.observe(document.head, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['data-caweb-scss-entry'] });
+    const onReadyRequest = (payload) => {
+      if (payload?.storyId === context.id && payload.request) ready();
+    };
     channel.on(SCSS_PREVIEW_EVENT, show);
     channel.on(SCSS_PREVIEW_CLEAR_EVENT, clear);
-    channel.emit(SCSS_PREVIEW_READY_EVENT, { storyId: context.id });
+    channel.on(SCSS_PREVIEW_READY_EVENT, onReadyRequest);
+    ready();
     return () => {
       observer.disconnect();
       channel.off(SCSS_PREVIEW_EVENT, show);
       channel.off(SCSS_PREVIEW_CLEAR_EVENT, clear);
+      channel.off(SCSS_PREVIEW_READY_EVENT, onReadyRequest);
       clear();
     };
   }, [context.id]);

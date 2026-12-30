@@ -3,12 +3,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addons, types, useArgs, useStorybookApi } from 'storybook/manager-api';
 import { STORY_ARGS_UPDATED, STORY_PREPARED } from 'storybook/internal/core-events';
 import { guessDirFromTitle } from '../attribute-builder/formModel.js';
+import BuilderTarget from '../shared/BuilderTarget.jsx';
 import builderConfig from './builder.json';
 import { ClassnamesEditor } from '../shared/ClassnamesEditor.jsx';
-import { RuleValueInput } from '../shared/RuleValueInput.jsx';
+import { ConditionsEditor } from '../shared/ConditionsEditor.jsx';
+import { conditionRules } from '../../utils/conditions.js';
 import {
   validateClassnames, validateElementClassnames, validateVisibilityRule,
-  validateBindings, validateHtmlAttrName, sanitizeNodesForSave, previewableElements,
+  validateBindings, validateHtmlAttrName, validateHtmlAttrValue, sanitizeNodesForSave, previewableElements,
   getMetadataBindingKey,
 } from './enforcement.js';
 import {
@@ -27,7 +29,6 @@ import {
   fullRowStyle,
   targetRowStyle,
   growInputStyle,
-  livePreviewLabelStyle,
   panelsRowStyle,
   sidePaneStyle,
   previewPaneStyle,
@@ -59,14 +60,15 @@ import {
   restoreNode,
   moveSibling,
   resolveTagName,
-  getClassRuleOperator,
-  setClassRuleOperator,
   resolvePreviewText,
   previewHtml,
   previewJsx,
 } from './treeModel.js';
 import { innerTextPosition } from '../../utils/elementContent.js';
 import { validateStyle } from '../../utils/interpolation.js';
+import { itemField } from '../../utils/itemBindings.js';
+import { findProjectValue, projectValueEntries } from '../../utils/projectValues.js';
+import { registerNestedControls } from './nestedControlsManager.js';
 
 const ADDON_ID = 'caweb/element-builder';
 const PANEL_ID = `${ADDON_ID}/panel`;
@@ -77,6 +79,15 @@ const COMMON_HTML_ATTRS = builderConfig.commonHtmlAttrs || [];
 const ATTRS_CLASSNAMES_DOCS = builderConfig.attrsClassnames || {};
 const livePreviewOwners = new Map();
 const deletedElementsByDir = new Map();
+
+/** Show invalid bindings in the editor instead of interrupting the panel. */
+function previewOrError(render) {
+  try {
+    return render();
+  } catch (error) {
+    return `Preview error: ${error.message}`;
+  }
+}
 
 /** Subscribe to story arg changes and return a cleanup callback. */
 function observeStoryArgs(channel, api, storyId, onArgs) {
@@ -112,7 +123,7 @@ function clearLivePreview(channel, storyId, owner) {
 /** Publish an active dirty draft and listen for iframe readiness requests. */
 function observeLivePreview(channel, storyId, owner, preview) {
   const sendPreview = () => {
-    const enabled = preview.active && preview.livePreview && preview.isDirty && preview.elements.length > 0;
+    const enabled = preview.active && preview.isDirty;
     if (enabled && livePreviewOwners.get(storyId) === owner.id) {
       owner.storyId = storyId;
       channel.emit(LIVE_PREVIEW_EVENT, {
@@ -121,6 +132,8 @@ function observeLivePreview(channel, storyId, owner, preview) {
         elements: preview.elements,
         attributes: preview.attributes,
         args: preview.args,
+        projectAttributes: preview.projectAttributes,
+        references: preview.references,
       });
     } else if (!enabled) {
       clearLivePreview(channel, storyId, owner);
@@ -169,12 +182,13 @@ function selectionStorageKey(dir) {
 }
 
 /** Render the element tree editor, persistence controls, and live preview. */
-function ElementBuilderPanel({ active }) {
+function ElementBuilderPanel({ active, attributeTarget }) {
   const api = useStorybookApi();
   const [managerArgs, updateStoryArgs] = useArgs();
   const story = api.getCurrentStoryData();
   const storyId = story?.id || '';
   const storyTitle = story?.title || '';
+  const targetDir = attributeTarget?.componentDir || guessDirFromTitle(storyTitle);
   const [observedArgs, setObservedArgs] = useState(null);
   const storyArgs = observedArgs?.storyId === storyId ? observedArgs.args : managerArgs || {};
 
@@ -184,22 +198,26 @@ function ElementBuilderPanel({ active }) {
     previewOwnerRef.current = { id: makeNodeId(), storyId: null };
   }
   const [isWide, setIsWide] = useState(true);
-  const [componentDir, setComponentDir] = useState(() => guessDirFromTitle(storyTitle));
+  const [componentDir, setComponentDir] = useState(targetDir);
   const [loadedDir, setLoadedDir] = useState('');
   const [elements, setElements] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [styleDraft, setStyleDraft] = useState('{}');
   const [styleError, setStyleError] = useState('');
   const [attributesMap, setAttributesMap] = useState({});
+  const [projectAttributes, setProjectAttributes] = useState({});
+  const [references, setReferences] = useState([]);
+  const [componentPath, setComponentPath] = useState('');
+  const [componentChoices, setComponentChoices] = useState([]);
+  const [referenceError, setReferenceError] = useState('');
   const [previewMode, setPreviewMode] = useState('html');
-  const [livePreview, setLivePreview] = useState(true);
   const [isDirty, setIsDirty] = useState(false);
   const [status, setStatus] = useState('');
   const [deletions, setDeletions] = useState([]);
   const attrKeys = Object.keys(attributesMap).filter((k) => k !== 'attrs');
   const previewElements = useMemo(
-    () => previewableElements(elements, attributesMap, storyArgs),
-    [elements, attributesMap, storyArgs]
+    () => previewableElements(elements, attributesMap, storyArgs, false, projectAttributes),
+    [elements, attributesMap, storyArgs, projectAttributes]
   );
 
   useEffect(() => {
@@ -228,12 +246,12 @@ function ElementBuilderPanel({ active }) {
         `/__caweb/attributes?componentDir=${encodeURIComponent(cleanDir)}`,
         { cache: 'no-store' }
       );
-      if (attrRes.ok) {
-        const attrData = await attrRes.json();
-        setAttributesMap(attrData.attributes || {});
-      }
-    } catch {
-      // Keep existing attributesMap if refresh fails.
+      const attrData = await attrRes.json();
+      if (!attrRes.ok) throw new Error(attrData.error || `Request failed (${attrRes.status}).`);
+      setAttributesMap(attrData.attributes || {});
+      setProjectAttributes(attrData.projectAttributes || {});
+    } catch (error) {
+      setStatus(`Error refreshing attributes: ${error.message}`);
     }
   }, []);
 
@@ -261,6 +279,9 @@ function ElementBuilderPanel({ active }) {
       }
 
       const loaded = normalizeLoadedNodes(elData.elements || []);
+      setProjectAttributes(elData.projectAttributes || {});
+      setReferences(elData.nested?.references || []);
+      setReferenceError('');
       const flat = flattenTree(loaded);
       const savedSelectedId = window.sessionStorage.getItem(selectionStorageKey(cleanDir));
       const initialNode =
@@ -292,14 +313,15 @@ function ElementBuilderPanel({ active }) {
 
   useEffect(() => {
     if (!storyTitle) return;
-    const guessed = guessDirFromTitle(storyTitle);
+    const guessed = targetDir;
     setComponentDir(guessed);
     loadDirectory(guessed);
-  }, [storyTitle, loadDirectory]);
+  }, [storyId, storyTitle, targetDir, loadDirectory]);
 
   useEffect(() => {
     const channel = addons.getChannel();
     const handleAttributesUpdated = (payload) => {
+      if (payload?.target?.scope === 'project') return;
       const updatedDir = payload?.componentDir?.trim();
       if (!updatedDir || updatedDir === componentDir.trim()) {
         refreshAttributes(componentDir);
@@ -318,16 +340,50 @@ function ElementBuilderPanel({ active }) {
   }, [active, componentDir, refreshAttributes]);
 
   useEffect(() => {
+    if (!active) return undefined;
+    const controller = new AbortController();
+    fetch('/__caweb/nested-components', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        setComponentChoices(data.components);
+      }).catch((error) => {
+        if (error.name !== 'AbortError') setStatus(`Error listing components: ${error.message}`);
+      });
+    return () => controller.abort();
+  }, [active, loadedDir]);
+
+  useEffect(() => {
+    if (!loadedDir || componentDir.trim() !== loadedDir) return undefined;
+    const controller = new AbortController();
+    fetch('/__caweb/nested-resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ componentDir: loadedDir, elements: previewElements }),
+      signal: controller.signal,
+    }).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      setReferences(data.references || []);
+      setReferenceError('');
+    }).catch((error) => {
+      if (error.name !== 'AbortError') setReferenceError(error.message);
+    });
+    return () => controller.abort();
+  }, [loadedDir, componentDir, previewElements]);
+
+  useEffect(() => {
     if (!storyId) return;
     return observeLivePreview(addons.getChannel(), storyId, previewOwnerRef.current, {
       active,
-      livePreview,
       isDirty,
       elements: previewElements,
       attributes: attributesMap,
       args: storyArgs || {},
+      projectAttributes,
+      references,
     });
-  }, [active, livePreview, isDirty, storyId, previewElements, attributesMap, storyArgs]);
+  }, [active, isDirty, storyId, previewElements, attributesMap, storyArgs, projectAttributes, references]);
 
   useEffect(() => {
     return () => {
@@ -338,17 +394,54 @@ function ElementBuilderPanel({ active }) {
   }, [storyId]);
 
   const selectedNode = findNode(elements, selectedId);
+  const flatRows = flattenTree(elements);
+  const selectedRow = flatRows.find((row) => row.node.id === selectedId);
+  let parentId = selectedRow?.parentId;
+  let repeatAncestor = '';
+  let repeatAncestorSource = '';
+  while (parentId) {
+    const parent = flatRows.find((row) => row.node.id === parentId);
+    if (parent?.node.repeat) {
+      repeatAncestor = parent.node.repeat;
+      repeatAncestorSource = parent.node.repeatSource;
+      break;
+    }
+    parentId = parent?.parentId;
+  }
+  const repeatScope = selectedNode?.repeat || repeatAncestor;
+  const repeatSource = selectedNode?.repeat ? selectedNode.repeatSource : repeatAncestorSource;
+  const repeatValue = repeatSource === 'project'
+    ? findProjectValue(projectAttributes, repeatScope).value : storyArgs?.[repeatScope];
+  const sampleItems = Array.isArray(repeatValue) ? repeatValue : [];
+  const itemKeys = [...new Set(sampleItems.flatMap((item) =>
+    item && typeof item === 'object' && !Array.isArray(item) ? Object.keys(item).map((key) => `item.${key}`) : []))]
+    .filter(itemField);
+  const selectedItemKeys = [
+    selectedNode?.bind, selectedNode?.classBind,
+    ...[selectedNode?.visibility, ...(Array.isArray(selectedNode?.attrs?.classnames) ? selectedNode.attrs.classnames : []),
+      ...Object.values(selectedNode?.attrs?.style || {}), ...Object.values(selectedNode?.htmlAttrs || {})]
+      .flatMap((rule) => [rule?.attr, ...conditionRules(rule).map((condition) => condition.attr)]),
+  ]
+    .filter((key) => repeatScope && itemField(key));
+  const scopedKeys = [...new Set([...attrKeys, ...itemKeys, ...selectedItemKeys])];
+  const projectEntries = projectValueEntries(projectAttributes);
+  const projectKeys = projectEntries.map(([key]) => key);
+  const selectedReference = references.find((ref) => ref.id === selectedId);
   const slug = componentDir.trim().split('/').filter(Boolean).pop() || 'component';
 
   const tagBindKey = selectedNode?.tagBind?.trim() || '';
-  const boundTagArgValue = tagBindKey && storyArgs ? storyArgs[tagBindKey] : undefined;
+  const boundTagArgValue = selectedNode?.tagBindSource === 'project'
+    ? findProjectValue(projectAttributes, tagBindKey).value
+    : tagBindKey && storyArgs ? storyArgs[tagBindKey] : undefined;
   const resolvedSelectedTag = selectedNode
     ? resolveTagName(selectedNode.tag, boundTagArgValue)
     : '';
 
   const boundKey = selectedNode?.bind?.trim() || '';
-  const boundArgValue = boundKey && storyArgs ? storyArgs[boundKey] : undefined;
-  const resolvedBoundText = selectedNode ? resolvePreviewText(selectedNode, storyArgs || {}) : '';
+  const boundArgValue = selectedNode?.bindSource === 'project'
+    ? findProjectValue(projectAttributes, boundKey).value
+    : boundKey && storyArgs ? storyArgs[boundKey] : undefined;
+  const resolvedBoundText = selectedNode ? previewOrError(() => resolvePreviewText(selectedNode, storyArgs || {}, projectAttributes)) : '';
 
   const htmlAttrEntries = Object.entries(selectedNode?.htmlAttrs || {});
   const htmlAttrSuggestions = [...new Set([
@@ -368,10 +461,10 @@ function ElementBuilderPanel({ active }) {
   const unbindMetadataHint = selectedNode?.metadataBind?.trim()
     ? 'Clear the metadata binding' : 'Unbind the content attribute';
   const visibility = selectedNode?.visibility;
-  const visibilityError = validateVisibilityRule(visibility, attrKeys);
-  const bindingError = selectedNode ? validateBindings(selectedNode, attributesMap, storyArgs) : null;
+  const visibilityError = validateVisibilityRule(visibility, scopedKeys, projectAttributes);
+  const bindingError = selectedNode ? validateBindings(selectedNode, attributesMap, storyArgs, Boolean(repeatScope), projectAttributes) : null;
   const selectedStyleError = styleError || (selectedNode?.attrs?.style !== undefined
-    ? validateStyle(selectedNode.attrs.style, attrKeys) : '');
+    ? validateStyle(selectedNode.attrs.style, scopedKeys, projectAttributes) : '');
 
   function selectNode(node) {
     setSelectedId(node.id);
@@ -383,7 +476,7 @@ function ElementBuilderPanel({ active }) {
   }
 
   function updateElements(updater) {
-    if (storyId && active && livePreview) {
+    if (storyId && active) {
       livePreviewOwners.set(storyId, previewOwnerRef.current.id);
     }
     setIsDirty(true);
@@ -409,16 +502,23 @@ function ElementBuilderPanel({ active }) {
 
   async function handleSave(e) {
     e.preventDefault();
+    if (!loadedDir || componentDir.trim() !== loadedDir) {
+      setStatus('Load the target component before saving.');
+      return;
+    }
     if (styleError) {
       setStatus(`Validation error: ${styleError}`);
       return;
     }
-    const { nodes: cleanedElements, errors } = sanitizeNodesForSave(elements, attributesMap, storyArgs);
+    const { nodes: cleanedElements, errors } = sanitizeNodesForSave(elements, attributesMap, storyArgs, projectAttributes);
     if (errors.length > 0) {
       setStatus(`Validation error: ${errors[0]}`);
       return;
     }
-
+    if (referenceError) {
+      setStatus(`Validation error: ${referenceError}`);
+      return;
+    }
     setStatus(`Saving elements.json, ${slug}.html, and ${slug}.jsx...`);
     try {
       const res = await fetch('/__caweb/elements', {
@@ -427,6 +527,7 @@ function ElementBuilderPanel({ active }) {
         body: JSON.stringify({
           componentDir: componentDir.trim(),
           elements: cleanedElements,
+          confirmOverwrite: true,
         }),
       });
       const data = await res.json();
@@ -434,6 +535,8 @@ function ElementBuilderPanel({ active }) {
         setStatus(`Error: ${data.error}`);
         return;
       }
+      setProjectAttributes(data.projectAttributes || {});
+      setReferences(data.nested?.references || []);
       setElements(cleanedElements);
       setIsDirty(false);
       const dir = componentDir.trim();
@@ -449,8 +552,36 @@ function ElementBuilderPanel({ active }) {
     }
   }
 
-  const flatRows = flattenTree(elements);
-  const selectedRow = flatRows.find((r) => r.node.id === selectedId);
+  /** Add a validated referenced component without copying its source files. */
+  async function addComponent() {
+    const requested = componentPath.trim();
+    if (!requested) {
+      setStatus('Enter a component directory.');
+      return;
+    }
+    try {
+      const response = await fetch(`/__caweb/nested-component?componentDir=${encodeURIComponent(requested)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      const child = { ...createNode('div'), component: data.component, bindings: {} };
+      const next = appendChildNode(elements, selectedId || null, child);
+      const validation = await fetch('/__caweb/nested-resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ componentDir: componentDir.trim(), elements: next }),
+      });
+      const resolved = await validation.json();
+      if (!validation.ok) throw new Error(resolved.error);
+      setReferences(resolved.references || []);
+      updateElements(() => next);
+      selectNode(child);
+      setComponentPath('');
+      setStatus(`Added reference to ${data.component}.`);
+    } catch (error) {
+      setStatus(`Cannot add component: ${error.message}`);
+    }
+  }
+
   const canUndoDelete = componentDir.trim() === loadedDir &&
     deletions.some((entry) => !findNode(elements, entry.node.id));
 
@@ -482,6 +613,7 @@ function ElementBuilderPanel({ active }) {
           </button>
           <button
             type="button"
+            disabled={Boolean(selectedNode?.component)}
             onClick={() => {
               const child = createNode('div');
               updateElements((prev) => appendChildNode(prev, selectedId || null, child));
@@ -502,19 +634,19 @@ function ElementBuilderPanel({ active }) {
           >
             + Add Sibling
           </button>
-          <label style={livePreviewLabelStyle}>
-            <input
-              type="checkbox"
-              checked={livePreview}
-              onChange={(e) => {
-                if (e.target.checked && isDirty && storyId && active) {
-                  livePreviewOwners.set(storyId, previewOwnerRef.current.id);
-                }
-                setLivePreview(e.target.checked);
-              }}
-            />
-            Live preview
-          </label>
+        </div>
+        <div style={targetRowStyle}>
+          <input style={growInputStyle(220)} value={componentPath}
+            onChange={(event) => setComponentPath(event.target.value)}
+            list={`caweb-component-paths-${previewOwnerRef.current.id}`}
+            placeholder="src/components/example" aria-label="Referenced component directory" />
+          <datalist id={`caweb-component-paths-${previewOwnerRef.current.id}`}>
+            {componentChoices.map((directory) => <option key={directory} value={directory} />)}
+          </datalist>
+          <button type="button" onClick={addComponent}
+            disabled={Boolean(selectedNode?.component) || Boolean(repeatScope) || componentDir.trim() !== loadedDir}>
+            + Add Component
+          </button>
         </div>
       </fieldset>
 
@@ -524,7 +656,7 @@ function ElementBuilderPanel({ active }) {
           <div style={treeListStyle}>
             {flattenDisplayTree(elements).map(({ node, depth, isText }) => {
               if (isText) return <div key={`${node.id}-inner-text`} style={treeNodeButtonStyle(depth, false)}>
-                <small>{node.bind?.trim() ? `Text ← ${node.bind.trim()}` : 'Text'}: {resolvePreviewText(node, storyArgs)}</small>
+                <small>{node.bind?.trim() ? `Text ← ${node.bind.trim()}` : 'Text'}: {previewOrError(() => resolvePreviewText(node, storyArgs, projectAttributes))}</small>
               </div>;
               const activeRow = node.id === selectedId;
               const rowTagBind = node.tagBind?.trim() || '';
@@ -532,7 +664,7 @@ function ElementBuilderPanel({ active }) {
                 node.tag,
                 rowTagBind && storyArgs ? storyArgs[rowTagBind] : undefined
               );
-              const label = [
+              const label = node.component ? `Component: ${node.component}` : [
                 rowTagBind ? `<${rowTag} ← ${rowTagBind}>` : `<${rowTag}>`,
                 node.attrs?.classnames?.length
                   ? `.${node.attrs.classnames
@@ -540,6 +672,7 @@ function ElementBuilderPanel({ active }) {
                     .join('.')}`
                   : '',
                 node.attrs?.id ? `#${node.attrs.id}` : '',
+                node.repeat ? ` (repeat: ${node.repeat})` : '',
               ]
                 .filter(Boolean)
                 .join('');
@@ -635,58 +768,79 @@ function ElementBuilderPanel({ active }) {
             </label>
             {visibility && typeof visibility === 'object' && !Array.isArray(visibility) && (
               <div style={extraAttrItemStyle}>
-                <label style={fieldStyle}>
-                  Visibility attribute
-                  <select
-                    style={inputStyle}
-                    value={visibility.attr || ''}
-                    onChange={(e) => mutateSelected((node) => ({
-                      ...node,
-                      visibility: { ...node.visibility, attr: e.target.value },
-                    }))}
-                  >
-                    <option value="">Select an attribute</option>
-                    {visibility.attr && !attrKeys.includes(visibility.attr) && (
-                      <option value={visibility.attr}>{visibility.attr} (not in attributes)</option>
-                    )}
-                    {attrKeys.map((key) => <option key={key} value={key}>{key}</option>)}
-                  </select>
-                </label>
-                <label style={fieldStyle}>
-                  Visibility operator
-                  <select
-                    style={inputStyle}
-                    value={getClassRuleOperator(visibility)}
-                    onChange={(e) => {
-                      const operator = e.target.value;
-                      mutateSelected((node) => ({
-                        ...node,
-                        visibility: setClassRuleOperator(node.visibility, operator),
-                      }));
-                    }}
-                  >
-                    {!getClassRuleOperator(visibility) && <option value="" disabled>Select an operator</option>}
-                    <option value="when">Equal to</option>
-                    <option value="notWhen">Not equal to</option>
-                    {getClassRuleOperator(visibility) === 'both' && (
-                      <option value="both" disabled>Equal and not equal (existing rule)</option>
-                    )}
-                  </select>
-                </label>
-                {['when', 'notWhen'].filter((condition) => Object.hasOwn(visibility, condition)).map((condition) => (
-                  <RuleValueInput
-                    key={condition}
-                    value={visibility[condition]}
-                    label={condition === 'when' ? 'Visibility when equal to' : 'Visibility when not equal to'}
-                    onChange={(value) => mutateSelected((node) => ({
-                      ...node,
-                      visibility: { ...node.visibility, [condition]: value },
-                    }))}
-                  />
-                ))}
+                <ConditionsEditor rule={visibility} prefix="Visibility" attributeKeys={scopedKeys}
+                  projectKeys={projectKeys} repeatScope={repeatScope}
+                  onChange={(next) => mutateSelected((node) => ({ ...node, visibility: next }))} />
               </div>
             )}
             {visibilityError && <small style={errorTextStyle}>{visibilityError} Not applied in preview.</small>}
+            {selectedNode.component ? (
+              <>
+                <small>Referenced component: {selectedNode.component}</small>
+                <small>Each unbound attribute has its own Control after the elements are saved.</small>
+                {referenceError && <small style={errorTextStyle}>{referenceError}</small>}
+                {selectedReference && Object.entries(selectedReference.attributes)
+                  .filter(([key]) => key !== 'attrs')
+                  .map(([key, definition]) => (
+                    <label key={key} style={fieldStyle}>
+                      {definition.label || key}
+                      <select style={inputStyle} value={selectedNode.bindings?.[key]
+                        ? typeof selectedNode.bindings[key] === 'string'
+                          ? `component:${selectedNode.bindings[key]}`
+                          : `project:${selectedNode.bindings[key].attr}`
+                        : ''}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          mutateSelected((node) => {
+                            const bindings = { ...node.bindings };
+                            if (value) Object.defineProperty(bindings, key, {
+                              value: value.startsWith('project:')
+                                ? { source: 'project', attr: value.slice('project:'.length) }
+                                : value.slice('component:'.length),
+                              enumerable: true, configurable: true, writable: true,
+                            });
+                            else delete bindings[key];
+                            return { ...node, bindings };
+                          });
+                        }}>
+                        <option value="">Use instance Control</option>
+                        {attrKeys.map((name) => <option key={`component:${name}`} value={`component:${name}`}>Bind to {name}</option>)}
+                        {projectKeys.map((name) => <option key={`project:${name}`} value={`project:${name}`}>Bind to {name} (read-only)</option>)}
+                      </select>
+                    </label>
+                  ))}
+              </>
+            ) : (
+              <>
+            <label style={fieldStyle}>
+              Repeat for each
+              <select style={inputStyle} value={selectedNode.repeat
+                ? `${selectedNode.repeatSource === 'project' ? 'project' : 'component'}:${selectedNode.repeat}` : ''}
+                disabled={Boolean(repeatAncestor)}
+                onChange={(event) => mutateSelected((node) => {
+                  const projectSource = event.target.value.startsWith('project:');
+                  const { repeatSource: ignored, ...rest } = node;
+                  return {
+                    ...rest,
+                    repeat: event.target.value ? event.target.value.slice(projectSource ? 8 : 10) : '',
+                    ...(projectSource ? { repeatSource: 'project' } : {}),
+                  };
+                })}>
+                <option value="">Do not repeat</option>
+                {selectedNode.repeat && !(selectedNode.repeatSource === 'project' ? projectKeys : attrKeys).includes(selectedNode.repeat) &&
+                  <option value={`${selectedNode.repeatSource === 'project' ? 'project' : 'component'}:${selectedNode.repeat}`}>{selectedNode.repeat} (not in attributes)</option>}
+                {attrKeys.filter((key) => {
+                  const type = attributesMap[key]?.type;
+                  return type === 'array' || type?.name === 'array';
+                }).map((key) => <option key={key} value={`component:${key}`}>{key}</option>)}
+                {projectEntries.some(([, value]) => Array.isArray(value)) && <optgroup label="Project attributes">
+                  {projectEntries.filter(([, value]) => Array.isArray(value)).map(([key]) =>
+                    <option key={key} value={`project:${key}`}>{key}</option>)}
+                </optgroup>}
+              </select>
+              <small>Repeat this element for each array item. Bind fields with item.label or {'{{item.href}}'}.</small>
+              {repeatAncestor && <small>Nested repeats are not supported.</small>}
+            </label>
             <label style={fieldStyle}>
               Tag (fallback)
               <select
@@ -704,10 +858,21 @@ function ElementBuilderPanel({ active }) {
               </select>
             </label>
             <label style={fieldStyle}>
+              Tag binding source
+              <select style={inputStyle} value={selectedNode.tagBindSource || 'component'}
+                onChange={(event) => mutateSelected((node) => {
+                  const { tagBindSource: ignored, ...rest } = node;
+                  return { ...rest, tagBind: '', ...(event.target.value === 'project' ? { tagBindSource: 'project' } : {}) };
+                })}>
+                <option value="component">Component attributes</option>
+                <option value="project">Project attributes</option>
+              </select>
+            </label>
+            <label style={fieldStyle}>
               Bind tag key
               <input
                 style={inputStyle}
-                list="caweb-element-bind-keys"
+                list={selectedNode.tagBindSource === 'project' ? 'caweb-element-project-keys' : 'caweb-element-bind-keys'}
                 value={selectedNode.tagBind || ''}
                 onChange={(e) =>
                   mutateSelected((n) => ({ ...n, tagBind: e.target.value }))
@@ -725,7 +890,7 @@ function ElementBuilderPanel({ active }) {
                   placeholder={selectedNode.tag}
                 />
                 <small>Rendered tag: &lt;{resolvedSelectedTag}&gt;</small>
-                <small>Read-only here. Change the value in Controls.</small>
+                <small>{selectedNode.tagBindSource === 'project' ? 'Project values are read-only.' : 'Read-only here. Change the value in Controls.'}</small>
               </label>
             )}
             {bindingError && <small style={errorTextStyle}>{bindingError}</small>}
@@ -769,26 +934,34 @@ function ElementBuilderPanel({ active }) {
                   onChange={(classnames) => mutateSelected((node) => ({
                     ...node, attrs: { ...node.attrs, classnames },
                   }))}
-                  attributeKeys={attrKeys}
+                  attributeKeys={scopedKeys}
+                  projectKeys={projectKeys}
                   defaultAttribute={selectedNode.classBind || selectedNode.bind}
-                  validateEntry={(entry) => validateElementClassnames([entry], selectedNode.classBind, selectedNode.bind, attrKeys)}
+                  defaultSource={selectedNode.classBind ? selectedNode.classBindSource : selectedNode.bindSource}
+                  repeatScope={repeatScope}
+                  validateEntry={(entry) => validateElementClassnames([entry], selectedNode.classBind, selectedNode.bind, scopedKeys, projectAttributes, selectedNode.bindSource, selectedNode.classBindSource)}
                 />
                 {(selectedNode.classBind || classEntries.some((entry) => entry && typeof entry === 'object' && !entry.attr)) && (
                   <label style={fieldStyle}>
                     Default class rule attribute
                     <select
                       style={inputStyle}
-                      value={selectedNode.classBind || ''}
+                      value={selectedNode.classBind ? `${selectedNode.classBindSource === 'project' ? 'project' : 'component'}:${selectedNode.classBind}` : ''}
                       onChange={(e) => {
                         const value = e.target.value;
-                        mutateSelected((node) => ({ ...node, classBind: value }));
+                        mutateSelected((node) => ({
+                          ...node,
+                          classBind: value ? value.slice(value.indexOf(':') + 1) : '',
+                          classBindSource: value.startsWith('project:') ? 'project' : undefined,
+                        }));
                       }}
                     >
                       <option value="">Use content binding (if set)</option>
-                      {selectedNode.classBind && !attrKeys.includes(selectedNode.classBind) && (
-                        <option value={selectedNode.classBind}>{selectedNode.classBind} (not in attributes)</option>
+                      {selectedNode.classBind && !(selectedNode.classBindSource === 'project' ? projectKeys : scopedKeys).includes(selectedNode.classBind) && (
+                        <option value={`${selectedNode.classBindSource === 'project' ? 'project' : 'component'}:${selectedNode.classBind}`}>{selectedNode.classBind} (not in attributes)</option>
                       )}
-                      {attrKeys.map((key) => <option key={key} value={key}>{key}</option>)}
+                      {scopedKeys.map((key) => <option key={`component:${key}`} value={`component:${key}`}>{key}</option>)}
+                      {projectKeys.map((key) => <option key={`project:${key}`} value={`project:${key}`}>{key} (read-only)</option>)}
                     </select>
                   </label>
                 )}
@@ -811,10 +984,21 @@ function ElementBuilderPanel({ active }) {
               {inheritedId && <small>Inherited from "{metadataKey}". {unbindMetadataHint} to edit the ID.</small>}
             </label>
             <label style={fieldStyle}>
+              Content binding source
+              <select style={inputStyle} value={selectedNode.bindSource || 'component'}
+                onChange={(event) => mutateSelected((node) => {
+                  const { bindSource: ignored, ...rest } = node;
+                  return { ...rest, bind: '', ...(event.target.value === 'project' ? { bindSource: 'project' } : {}) };
+                })}>
+                <option value="component">Component attributes</option>
+                <option value="project">Project attributes</option>
+              </select>
+            </label>
+            <label style={fieldStyle}>
               Bind attribute key
               <input
                 style={inputStyle}
-                list="caweb-element-bind-keys"
+                list={selectedNode.bindSource === 'project' ? 'caweb-element-project-keys' : 'caweb-element-bind-keys'}
                 value={selectedNode.bind || ''}
                 onChange={(e) =>
                   mutateSelected((n) => ({ ...n, bind: e.target.value }))
@@ -822,18 +1006,22 @@ function ElementBuilderPanel({ active }) {
                 placeholder="heading"
               />
               <datalist id="caweb-element-bind-keys">
-                {attrKeys.map((k) => (
+                {scopedKeys.map((k) => (
                   <option key={k} value={k} />
                 ))}
               </datalist>
+              <datalist id="caweb-element-project-keys">
+                {projectKeys.map((key) => <option key={key} value={key} />)}
+              </datalist>
             </label>
-            {boundKey && (
+            {boundKey && !itemField(boundKey) && (
               <label style={fieldStyle}>
-                Bound Control value (`{boundKey}`)
+                {selectedNode.bindSource === 'project' ? 'Bound project value' : 'Bound Control value'} (`{boundKey}`)
                 <input
                   style={inputStyle}
                   value={boundArgValue ?? ''}
-                  onChange={(e) => updateStoryArgs({ [boundKey]: e.target.value })}
+                  readOnly={selectedNode.bindSource === 'project'}
+                  onChange={selectedNode.bindSource === 'project' ? undefined : (e) => updateStoryArgs({ [boundKey]: e.target.value })}
                   placeholder={selectedNode.text || `Synced with Controls.${boundKey}`}
                 />
                 {resolvedBoundText && (
@@ -879,7 +1067,7 @@ function ElementBuilderPanel({ active }) {
                   setStyleDraft(raw);
                   try {
                     const parsed = JSON.parse(raw || '{}');
-                    const error = validateStyle(parsed, attrKeys);
+                    const error = validateStyle(parsed, scopedKeys, projectAttributes);
                     if (!error) {
                       setStyleError('');
                       mutateSelected((n) => ({
@@ -894,7 +1082,7 @@ function ElementBuilderPanel({ active }) {
                   }
                 }}
               />
-              <small>Use plain values, {'{{attributeName}}'} bindings, or rules with attr, when / notWhen, and value. Unmatched rules omit the property.</small>
+              <small>Use plain values, {'{{attributeName}}'} bindings, or conditional rules with value and a single condition, all (AND), or any (OR) group. Unmatched rules omit the property.</small>
               {selectedStyleError && <small style={errorTextStyle}>{selectedStyleError}</small>}
             </label>
             <details style={detailsStyle}>
@@ -911,6 +1099,14 @@ function ElementBuilderPanel({ active }) {
 
                 {htmlAttrEntries.map(([attrName, attrVal], idx) => {
                   const nameError = validateHtmlAttrName(attrName);
+                  const conditional = Boolean(attrVal && typeof attrVal === 'object' && !Array.isArray(attrVal));
+                  const valueError = validateHtmlAttrValue(attrVal, scopedKeys, projectAttributes);
+                  /** Update a single HTML attribute while retaining its current name. */
+                  const updateValue = (value) => mutateSelected((node) => {
+                    const entries = Object.entries(node.htmlAttrs || {});
+                    entries[idx] = [attrName, value];
+                    return { ...node, htmlAttrs: Object.fromEntries(entries) };
+                  });
                   return (
                     <div key={idx} style={extraAttrItemStyle}>
                       <div style={extraAttrRowStyle}>
@@ -930,15 +1126,11 @@ function ElementBuilderPanel({ active }) {
                         />
                         <input
                           style={extraAttrValueInputStyle}
-                          value={String(attrVal ?? '')}
+                          value={String((conditional ? attrVal.value : attrVal) ?? '')}
                           placeholder="value or {{attrKey}}"
                           onChange={(e) => {
                             const nextVal = e.target.value;
-                            mutateSelected((n) => {
-                              const entries = Object.entries(n.htmlAttrs || {});
-                              entries[idx] = [attrName, nextVal];
-                              return { ...n, htmlAttrs: Object.fromEntries(entries) };
-                            });
+                            updateValue(conditional ? { ...attrVal, value: nextVal } : nextVal);
                           }}
                         />
                         <button
@@ -956,6 +1148,22 @@ function ElementBuilderPanel({ active }) {
                         </button>
                       </div>
                       {nameError && <small style={errorTextStyle}>{nameError}</small>}
+                      <label style={fieldStyle}>
+                        Attribute visibility
+                        <select style={inputStyle} value={conditional ? 'conditional' : 'always'}
+                          onChange={(event) => updateValue(event.target.value === 'conditional'
+                            ? { attr: '', when: true, value: attrVal ?? '' }
+                            : attrVal.value)}>
+                          <option value="always">Always</option>
+                          <option value="conditional">Conditional</option>
+                        </select>
+                      </label>
+                      {conditional && (
+                        <ConditionsEditor rule={attrVal} prefix="Condition" valuePrefix=""
+                          attributeKeys={scopedKeys} projectKeys={projectKeys} repeatScope={repeatScope}
+                          onChange={updateValue} />
+                      )}
+                      {valueError && <small style={errorTextStyle}>{valueError}</small>}
                     </div>
                   );
                 })}
@@ -973,6 +1181,8 @@ function ElementBuilderPanel({ active }) {
                 </button>
               </div>
             </details>
+              </>
+            )}
           </fieldset>
         )}
 
@@ -996,8 +1206,8 @@ function ElementBuilderPanel({ active }) {
           </div>
           <pre style={previewPreStyle}>
             {previewMode === 'jsx'
-              ? previewJsx(slug, previewElements, attributesMap, storyArgs || {})
-              : previewHtml(previewElements, storyArgs || {}, 0, attributesMap)}
+              ? previewOrError(() => previewJsx(slug, previewElements, attributesMap, storyArgs || {}, projectAttributes, references))
+              : previewOrError(() => previewHtml(previewElements, storyArgs || {}, 0, attributesMap, true, projectAttributes, references))}
           </pre>
         </fieldset>
       </div>
@@ -1005,10 +1215,11 @@ function ElementBuilderPanel({ active }) {
   );
 }
 
-addons.register(ADDON_ID, () => {
+addons.register(ADDON_ID, (api) => {
+  registerNestedControls(api, addons.getChannel());
   addons.add(PANEL_ID, {
     type: types.PANEL,
     title: builderConfig.panel?.title || 'Element Builder',
-    render: ({ active }) => (active ? <ElementBuilderPanel active={active} /> : null),
+    render: ({ active }) => (active ? <BuilderTarget><ElementBuilderPanel active={active} /></BuilderTarget> : null),
   });
 });

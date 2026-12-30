@@ -10,11 +10,15 @@ import { includeConditionalArg } from 'storybook/internal/csf';
 import { StoryIndexGenerator } from 'storybook/internal/core-server';
 import { loadAllPresets } from 'storybook/internal/common';
 import { fileURLToPath } from 'node:url';
-import { applyPriorityOrder, buildArgTypes as buildSourceArgTypes } from '../src/utils/buildArgTypes.js';
+import { applyPriorityOrder, buildArgs as buildSourceArgs, buildArgTypes as buildSourceArgTypes } from '../src/utils/buildArgTypes.js';
+import { arrayConditionMirrorKey, includesMirrorKey, matchesArrayControlCondition, parseArrayConditionMirror, parseIncludesMirror } from '../src/utils/includesMirror.js';
 import { previewHtml, previewJsx } from '@caweb/storybook/addons/element-builder/treeModel.js';
 import { clearControlsPreview, refreshControlsPreview, saveControlsStory, sendControlsPreview, updateControlsPreview } from '@caweb/storybook/addons/attribute-builder/controlsPreview.js';
 import { buildArgTypes } from '@caweb/storybook/utils/buildArgTypes.js';
 import { ATTRIBUTES_UPDATED_EVENT, CONTROLS_PREVIEW_EVENT, CONTROLS_PREVIEW_READY_EVENT, LIVE_PREVIEW_EVENT, LIVE_PREVIEW_CLEAR_EVENT, LIVE_PREVIEW_READY_EVENT } from '@caweb/storybook/addons/shared/events.js';
+import { NESTED_CONTROLS_EVENT, NESTED_CONTROLS_READY_EVENT, FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT } from '../src/addons/shared/events.js';
+import { clearControlsPreview as clearSourceControlsPreview, sendControlsPreview as sendSourceControlsPreview, updateControlsPreview as updateSourceControlsPreview,
+  saveControlsStory as saveSourceControlsStory } from '../src/addons/attribute-builder/controlsPreview.js';
 
 /** Find the first Babel AST node matching a predicate. */
 function findAstNode(node, predicate) {
@@ -195,15 +199,17 @@ test('preview decorators use Storybook hooks through rerenders and effect cleanu
   const parent = { dispatchEvent() {} };
   let cleaned = false;
   const decorators = Function(
-    'React', 'addons', 'useArgs', 'useEffect', 'useState', 'matchesItem',
+    'React', 'addons', 'useArgs', 'useEffect', 'useState', 'matchesArrayControlCondition', 'parseArrayConditionMirror',
     'observeControlsPreview', 'argTypesByStoryId', 'getValidationErrors', 'window', 'CustomEvent', 'validateHref',
+    'NESTED_CONTROLS_EVENT', 'NESTED_CONTROLS_READY_EVENT',
     `${code}; return [syncIncludesDecorator, createValidationDecorator(validateHref)];`
   )(
     React, storybook.addons, hook('useArgs'), hook('useEffect'), hook('useState'),
-    (item, expected) => item === expected,
+    matchesArrayControlCondition, parseArrayConditionMirror,
     (_channel, _storyId, update) => { update({ title: { name: 'Title' } }); return () => { cleaned = true; }; },
-    new Map(), (_args, types) => ({ hasDraft: Boolean(types.title) }),
-    { parent }, class { constructor(type) { this.type = type; } }, () => ({ valid: true })
+    new Map(), (_args, types) => ({ hasDraft: Boolean(types.title), hasNested: Boolean(types.child) }),
+    { parent }, class { constructor(type) { this.type = type; } }, () => ({ valid: true }),
+    NESTED_CONTROLS_EVENT, NESTED_CONTROLS_READY_EVENT
   );
   const hooks = new storybook.HooksContext();
   const render = storybook.applyHooks(storybook.defaultDecorateStory)(
@@ -214,9 +220,104 @@ test('preview decorators use Storybook hooks through rerenders and effect cleanu
   hooks.triggerEffects();
   assert.match(renderToStaticMarkup(render(context)), /Story/);
   hooks.triggerEffects();
-  assert.deepEqual(parent.__CAWEB_CONTROL_ERRORS__, { hasDraft: true });
+  assert.deepEqual(parent.__CAWEB_CONTROL_ERRORS__, { hasDraft: true, hasNested: false });
+  storybook.addons.getChannel().emit(NESTED_CONTROLS_EVENT, {
+    storyId: context.id, argTypes: { child: { name: 'Child', validation: { type: 'url' } } },
+  });
+  assert.match(renderToStaticMarkup(render(context)), /Story/);
+  hooks.triggerEffects();
+  assert.deepEqual(parent.__CAWEB_CONTROL_ERRORS__, { hasDraft: true, hasNested: true });
   hooks.clean();
   assert.equal(cleaned, true);
+});
+
+test('includes preview synchronizes story-safe mirror names with special characters', async () => {
+  const React = await import('react');
+  const source = fs.readFileSync(new URL('../src/preview.js', import.meta.url), 'utf8');
+  const ast = await parseAsync(source, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
+  const declaration = ast.program.body.find((item) => item.type === 'VariableDeclaration' &&
+    item.declarations.some((entry) => entry.id.name === 'syncIncludesDecorator'));
+  const { code } = await transformAsync(source.slice(declaration.start, declaration.end), {
+    babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  });
+  const key = includesMirrorKey('nestedv2_3_one_tags', 'web-link');
+  const args = { nestedv2_3_one_tags: ['web-link'], [key]: false, tags: ['old'], __tags_includes_old: false };
+  for (const rule of [
+    { arg: 'choices', isEmpty: true }, { arg: 'choices', isNotEmpty: true },
+    { arg: 'choices', includes: 0 }, { arg: 'choices', includes: false },
+  ]) {
+    args[arrayConditionMirrorKey(rule)] = !matchesArrayControlCondition(rule, [0, false]);
+  }
+  args.choices = [0, false];
+  let updates;
+  const decorator = Function('React', 'useArgs', 'useEffect', 'matchesArrayControlCondition', 'parseArrayConditionMirror',
+    `${code}; return syncIncludesDecorator;`)(
+    React, () => [args, (value) => { updates = value; }], (effect) => effect(),
+    matchesArrayControlCondition, parseArrayConditionMirror,
+  );
+  decorator(() => null);
+  assert.deepEqual(updates, {
+    [key]: true, __tags_includes_old: true,
+    [arrayConditionMirrorKey({ arg: 'choices', isEmpty: true })]: false,
+    [arrayConditionMirrorKey({ arg: 'choices', isNotEmpty: true })]: true,
+    [arrayConditionMirrorKey({ arg: 'choices', includes: 0 })]: true,
+    [arrayConditionMirrorKey({ arg: 'choices', includes: false })]: true,
+  });
+  assert.deepEqual(parseIncludesMirror(includesMirrorKey('tags', 'x_includes_y')), ['tags', 'x_includes_y']);
+  assert.deepEqual(parseIncludesMirror(includesMirrorKey('tags', '')), ['tags', '']);
+});
+
+test('array Control conditions match initial and project args with typed membership', () => {
+  const cases = [
+    [{ isEmpty: true }, [], true], [{ isEmpty: true }, null, false],
+    [{ isNotEmpty: true }, [{}], true], [{ isNotEmpty: true }, '', false],
+    [{ includes: 0 }, [0], true], [{ includes: 0 }, ['0'], false],
+    [{ includes: false }, [false], true], [{ includes: false }, [0], false],
+    [{ includes: '' }, [''], true], [{ includes: 'web' }, [{ platform: 'web' }], true],
+  ];
+  for (const [condition, value, expected] of cases) {
+    const rule = { arg: 'choices', ...condition };
+    const attributes = { title: { if: rule } };
+    const key = arrayConditionMirrorKey(rule);
+    assert.deepEqual(parseArrayConditionMirror(key), rule);
+    const args = buildSourceArgs(attributes, { choices: value });
+    assert.equal(args[key], expected);
+    assert.equal(includeConditionalArg(buildSourceArgTypes(attributes).title, args, {}), expected);
+    const projectTypes = buildSourceArgTypes({ title: {
+      if: { arg: 'project.choices', source: 'project', ...condition },
+    } }, {}, { choices: value });
+    assert.equal(projectTypes.title.if.eq, expected);
+  }
+});
+
+test('array condition draft previews refresh hidden args and restore them on discard', () => {
+  const story = { id: 'array-condition-draft', type: 'story', args: { choices: [] }, argTypes: {} };
+  const api = {
+    getCurrentStoryData: () => story,
+    getData: () => story,
+    updateStory: (_id, update) => Object.assign(story, update),
+    updateStoryArgs: (_story, update) => Object.assign(story.args, update),
+    emit() {},
+  };
+  const owner = {};
+  const attributes = { choices: { type: 'array' }, title: { type: 'string' } };
+  for (const [condition, value, expected] of [
+    [{ isEmpty: true }, [], true], [{ isNotEmpty: true }, [], false],
+    [{ includes: false }, [false], true], [{ includes: 0 }, ['0'], false],
+  ]) {
+    story.args.choices = value;
+    const rule = { arg: 'choices', ...condition };
+    const key = arrayConditionMirrorKey(rule);
+    updateSourceControlsPreview({
+      api, storyId: story.id, owner, attributes, defaults: {}, selectedKey: 'title',
+      payload: { key: 'title', definition: { type: 'string', if: rule } },
+    });
+    assert.equal(story.args[key], expected);
+    assert.equal(includeConditionalArg(story.argTypes.title, story.args, {}), expected);
+    clearSourceControlsPreview(api, story.id, owner);
+    assert.equal(story.args[key], undefined);
+    assert.deepEqual(story.argTypes, {});
+  }
 });
 
 test('validation reports cross-origin restrictions without swallowing unexpected errors', async () => {
@@ -234,11 +335,13 @@ test('validation reports cross-origin restrictions without swallowing unexpected
     const decorator = Function(
       'React', 'addons', 'useArgs', 'useEffect', 'useState', 'observeControlsPreview',
       'argTypesByStoryId', 'getValidationErrors', 'window', 'console',
+      'NESTED_CONTROLS_EVENT', 'NESTED_CONTROLS_READY_EVENT',
       `${code}; return createValidationDecorator(() => {});`
     )(
-      { createElement: () => 'Story' }, { getChannel: () => ({}) },
+      { createElement: () => 'Story' }, { getChannel: () => ({ on() {}, off() {}, emit() {} }) },
       () => [{}], (effect) => effect(), () => [null, () => {}], () => () => {},
-      new Map(), () => ({}), { parent }, { warn: (...args) => warnings.push(args) }
+      new Map(), () => ({}), { parent }, { warn: (...args) => warnings.push(args) },
+      NESTED_CONTROLS_EVENT, NESTED_CONTROLS_READY_EVENT
     );
     if (error.name === 'SecurityError') {
       assert.equal(decorator(() => {}, { id: 'cross-origin' }), 'Story');
@@ -276,7 +379,7 @@ test('clean builder instances do not clear another instance’s unsaved preview'
   const editing = { id: 'editing', storyId: null };
   const clean = { id: 'clean', storyId: null };
   const root = { tag: 'div', children: [{ tag: 'span', text: 'New element', children: [] }] };
-  const draft = { active: true, livePreview: true, isDirty: true, elements: [root], attributes: {}, args: {} };
+  const draft = { active: true, isDirty: true, elements: [root], attributes: {}, args: {} };
 
   livePreviewOwners.set('story', editing.id);
   const stopEditing = observeLivePreview(channel, 'story', editing, draft);
@@ -293,11 +396,17 @@ test('clean builder instances do not clear another instance’s unsaved preview'
   assert.deepEqual(emitted.slice(2).map(([, payload]) => payload.ownerId), ['clean', 'clean']);
 
   stopEditing();
-  const stopDisabled = observeLivePreview(channel, 'story', editing, { ...draft, livePreview: false });
+  const stopDisabled = observeLivePreview(channel, 'story', editing, { ...draft, active: false });
   assert.deepEqual(emitted[4], ['clear', { storyId: 'story', ownerId: 'editing' }]);
   assert.equal(livePreviewOwners.get('story'), 'clean');
   stopDisabled();
   stopOtherDraft();
+  const stopEmptyDraft = observeLivePreview(channel, 'story', clean, { ...draft, elements: [] });
+  assert.deepEqual(emitted.at(-1), ['preview', {
+    storyId: 'story', ownerId: 'clean', elements: [], attributes: {}, args: {},
+    projectAttributes: undefined, references: undefined,
+  }]);
+  stopEmptyDraft();
 });
 
 test('attribute reordering synchronizes matching builder instances and defaults', async () => {
@@ -339,6 +448,9 @@ test('attribute choices follow stored position independently of priority', async
   const model = await import(`data:text/javascript,${encodeURIComponent(moduleSource)}`);
   assert.equal(model.guessDirFromTitle('Components/Deprecated/Card'), 'src/components/card');
   assert.equal(model.guessDirFromTitle('Semantics/Header/Deprecated/Navigation'), 'src/semantics/header/navigation');
+  assert.equal(model.guessDirFromTitle('Semantics/Header/Utility Header'), 'src/semantics/header/utility-header');
+  assert.equal(model.guessDirFromTitle('Components/Alert Box/Notices/Status Tag'), 'src/components/alert-box/notices/status-tag');
+  assert.equal(model.guessDirFromTitle('Components/Alert Box/Deprecated/Status Tag'), 'src/components/alert-box/status-tag');
   assert.equal(model.guessDirFromTitle('Components/FullwidthPanel'), 'src/components/fullwidth-panel');
   assert.equal(model.guessDirFromTitle('Components/Deprecated/FullwidthPanel'), 'src/components/fullwidth-panel');
   assert.equal(model.guessDirFromTitle('Semantics/Header/MobileControls'), 'src/semantics/header/mobile-controls');
@@ -414,6 +526,32 @@ test('attribute drafts update Controls and canvas args without losing existing s
   assert.equal(story.argTypes.title.name, 'Title');
   assert.equal(canvasArgs.title, 'Story override');
   assert.equal(story.argTypes.storyOnly.name, 'Story only');
+});
+
+test('Controls preview publishes complete nested metadata and clears it without replacing current values', async () => {
+  const attributes = { items: { label: 'Items', description: 'Menu items', type: 'array', control: 'object',
+    fields: { title: { label: 'Title', description: 'Link title', type: 'string', control: 'text' } } } };
+  const story = { id: 'nested-metadata--story', type: 'story', args: { items: [{ title: 'Current' }] },
+    argTypes: buildSourceArgTypes(attributes) };
+  const emitted = [];
+  const api = {
+    getCurrentStoryData: () => story, getData: () => story,
+    updateStory: (_id, update) => Object.assign(story, update),
+    updateStoryArgs: (_story, updates) => Object.assign(story.args, updates),
+    emit: (event, payload) => emitted.push({ event, payload }),
+  };
+  const owner = {};
+  const definition = { ...attributes.items, fields: { ...attributes.items.fields,
+    title: { ...attributes.items.fields.title, control: 'radio', options: ['Current', 'Other'] } } };
+  updateSourceControlsPreview({ api, storyId: story.id, owner, attributes, defaults: {}, selectedKey: 'items',
+    payload: { key: 'items', definition, defaultValue: [] }, previewDefault: false });
+  assert.deepEqual(emitted.at(-1).payload.attributes.items.fields, definition.fields);
+  assert.deepEqual(story.args.items, [{ title: 'Current' }]);
+  sendSourceControlsPreview(api, story.id, owner);
+  assert.equal(emitted.at(-1).payload.attributes.items.fields.title.control, 'radio');
+  clearSourceControlsPreview(api, story.id, owner);
+  assert.equal(emitted.at(-1).payload.argTypes, null);
+  assert.deepEqual(story.args.items, [{ title: 'Current' }]);
 });
 
 test('category drafts regroup Controls and clear categories through Storybook metadata merging', async () => {
@@ -517,9 +655,11 @@ test('Controls renders category and priority drafts even when the manager skips 
     add: (id, panel) => { assert.equal(id, 'addon-controls'); registered = panel; },
   };
   const { ControlsPreviewPanel, registerControlsPreviewPanel } = Function(
-    'React', 'useEffect', 'useState', 'addons', 'types', 'useStorybookApi', 'CONTROLS_PREVIEW_EVENT', 'saveControlsStory',
+    'React', 'useEffect', 'useState', 'addons', 'types', 'useStorybookApi', 'CONTROLS_PREVIEW_EVENT', 'STORY_ARGS_UPDATED', 'saveControlsStory',
+    'styled', 'Bar',
     `${code}; return { ControlsPreviewPanel, registerControlsPreviewPanel };`
-  )(mockReact, mockReact.useEffect, mockReact.useState, addons, { PANEL: 'panel' }, () => api, CONTROLS_PREVIEW_EVENT, saveControlsStory);
+  )(mockReact, mockReact.useEffect, mockReact.useState, addons, { PANEL: 'panel' }, () => api,
+    CONTROLS_PREVIEW_EVENT, 'storyArgsUpdated', saveControlsStory, () => () => 'mock-delete-bar', 'mock-bar');
   registerControlsPreviewPanel();
   assert.equal(registered.title, 'Controls');
   const panel = registered.render({ active: true });
@@ -596,13 +736,16 @@ test('Update story persists cleared colors instead of retaining old CSF override
   const panelSource = fs.readFileSync(new URL('../src/addons/attribute-builder/controlsPreviewPanel.jsx', import.meta.url), 'utf8');
   const panelAst = await parseAsync(panelSource, { babelrc: false, configFile: false, presets: ['@babel/preset-react'] });
   const panelNode = findAstNode(panelAst, (node) => node.type === 'FunctionDeclaration' && node.id.name === 'ControlsPreviewPanel');
-  const Panel = Function('React', 'useEffect', 'useState', 'useStorybookApi', 'saveControlsStory',
-    `return (${panelSource.slice(panelNode.start, panelNode.end)});`)(
-    React, () => {}, () => [0, () => {}], () => api, saveControlsStory
+  const { code: panelCode } = await transformAsync(panelSource.slice(panelNode.start, panelNode.end), {
+    babelrc: false, configFile: false, presets: [['@babel/preset-react', { runtime: 'classic' }]],
+  });
+  const Panel = Function('React', 'useEffect', 'useState', 'useStorybookApi', 'saveControlsStory', 'NativeControlsWithDelete', 'FriendlySaveBridge',
+    `return (${panelCode});`)(
+    React, () => {}, () => [0, () => {}], () => api, saveControlsStory, () => null, () => null
   );
   const wrapped = Panel({ active: true, renderPanel: () => React.createElement('div', null,
     React.createElement('controls', { saveStory })) });
-  await wrapped.props.children.props.saveStory();
+  await wrapped.props.children.props.children.props.controls.props.saveStory();
   assert.deepEqual(savedArgs, { titleColor: '', footerColor: '' });
   assert.deepEqual(updates, [{ titleColor: '', footerColor: '' }]);
   assert.equal(story.args.text, 'Keep');
@@ -623,6 +766,69 @@ export const Default = { args: { titleColor: '#2e44d8', footerColor: '#123456', 
   updates.length = 0;
   await saveControlsStory(api, saveStory);
   assert.equal(updates.length, 0, 'Already-empty colors need no normalization');
+});
+
+test('friendly saves use existing component/project persistence, reject stale args, and acknowledge errors once', async (t) => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const source = fs.readFileSync(new URL('../src/addons/attribute-builder/controlsPreviewPanel.jsx', import.meta.url), 'utf8');
+  const start = source.indexOf('function FriendlySaveBridge(');
+  const end = source.indexOf('\nconst DeleteBar', start);
+  for (const scope of ['component', 'project']) {
+    const channel = new EventEmitter();
+    const cleanups = [];
+    const target = scope === 'component' ? { scope, componentDir: 'src/components/card' } : { scope, namespace: 'navigation' };
+    const story = { id: 'friendly--default', type: 'story', args: { title: 'Changed' },
+      initialArgs: { title: 'Original' }, argTypes: { title: { control: 'text' } },
+      parameters: { caweb: { friendlyEditor: true, attributeTarget: target } } };
+    if (scope === 'component') {
+      story.initialArgs.color = '#123456';
+      story.args.color = undefined;
+      story.argTypes.color = { control: 'color' };
+    }
+    const api = { getCurrentStoryData: () => story,
+      updateStory: async (_id, patch) => Object.assign(story, patch), updateStoryArgs() {} };
+    let writes = 0;
+    let fail = false;
+    globalThis.fetch = async (_url, options) => {
+      writes += 1;
+      const body = JSON.parse(options.body);
+      assert.deepEqual(body.target, target);
+      return new Response(JSON.stringify(fail ? { error: 'Disk full' } : { ok: true, defaults: body.values }),
+        { status: fail ? 500 : 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const Bridge = Function('useEffect', 'addons', 'saveControlsStory', 'pendingSaves',
+      'FRIENDLY_EDITOR_SAVE_EVENT', 'FRIENDLY_EDITOR_SAVE_RESULT_EVENT',
+      `${source.slice(start, end)}\nreturn FriendlySaveBridge;`)(
+      (effect) => cleanups.push(effect()), { getChannel: () => channel }, saveSourceControlsStory, new Set(),
+      FRIENDLY_EDITOR_SAVE_EVENT, FRIENDLY_EDITOR_SAVE_RESULT_EVENT);
+    /** Emulate the native component Save callback after its persistence response. */
+    const saveStory = async () => { writes += 1; if (fail) throw new Error('Disk full'); };
+    Bridge({ api, saveStory, children: null });
+    Bridge({ api, saveStory, children: null });
+    /** Await the correlated result without relying on timing or polling. */
+    const request = (requestId, args, values) => new Promise((resolve) => {
+      channel.once(FRIENDLY_EDITOR_SAVE_RESULT_EVENT, resolve);
+      channel.emit(FRIENDLY_EDITOR_SAVE_EVENT, { storyId: story.id, requestId, args, values });
+    });
+    const saved = await request('valid', { ...story.args, __caweb_preview_only: true },
+      Object.fromEntries(Object.entries(story.args).reverse()));
+    assert.equal(saved.ok, true);
+    assert.equal(writes, 1);
+    assert.equal(saved.args.title, 'Changed');
+    if (scope === 'component') assert.equal(saved.args.color, '');
+    const stale = await request('stale', { title: 'Old' });
+    assert.equal(stale.ok, false);
+    assert.match(stale.error, /synchronizing/);
+    assert.equal(writes, 1);
+    fail = true;
+    const failed = await request('failed', { ...story.args });
+    assert.equal(failed.ok, false);
+    assert.match(failed.error, /Disk full/);
+    assert.equal(writes, 2);
+    cleanups.forEach((cleanup) => cleanup());
+    assert.equal(channel.listenerCount(FRIENDLY_EDITOR_SAVE_EVENT), 0);
+  }
 });
 
 test('switching draft owners restores the previous owner’s temporary default', async () => {

@@ -28,9 +28,10 @@ class CopyNodeModulesPlugin {
           const relative = path.relative(source, file);
           const isJavaScript = relative.endsWith('.js') &&
             relative !== 'manager.js' && relative !== 'preview.js';
-          if (!isJavaScript && !relative.endsWith('.json')) continue;
+          if (!isJavaScript && !relative.endsWith('.json') && !relative.endsWith('.tpl')) continue;
           const name = relative.split(path.sep).join('/');
-          compilation.emitAsset(name, new compiler.webpack.sources.RawSource(fs.readFileSync(file)));
+          compilation.emitAsset(name, new compiler.webpack.sources.RawSource(fs.readFileSync(file)),
+            isJavaScript ? { javascriptModule: true } : {});
         }
       });
     });
@@ -60,6 +61,7 @@ export default {
   entry: {
     'components/HtmlInclude': path.join(source, 'components/HtmlInclude.jsx'),
     'components/IconPicker': path.join(source, 'components/IconPicker.jsx'),
+    'components/FriendlyEditor': path.join(source, 'components/FriendlyEditor.jsx'),
     'client/manager': path.join(source, 'manager.js'),
     'client/icon-controls': path.join(source, 'icon-controls.js'),
     'client/attribute-builder': path.join(source, 'addons/attribute-builder/index.jsx'),
@@ -103,10 +105,10 @@ export default {
   optimization: {
     minimize: true,
     minimizer: [
-      // Storybook's Vite globals plugin requires whitespace in preview imports.
+      // Storybook's Vite globals plugin requires whitespace in preview API imports.
       new MinimizerPlugin({
-        include: /^preview\.js$/,
-        terserOptions: { format: { beautify: true, comments: false, width: 100000 } },
+        include: /^(?:preview|components\/FriendlyEditor)\.js$/,
+        terserOptions: { format: { beautify: true, comments: /@vite-ignore/, width: 100000 } },
         extractComments: false,
       }),
       '...',

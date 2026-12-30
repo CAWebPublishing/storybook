@@ -4,6 +4,8 @@ import Handlebars from 'handlebars';
 import * as parse5 from 'parse5';
 import { mergeConfig } from 'vite';
 import { resolveProjectOptions } from './options.js';
+import { mapNestedTemplate } from './utils/nestedHtml.js';
+import { encodeNestedKey, normalizeNestedPrefix } from './utils/nestedComponents.js';
 
 /**
  * Expand source-root-relative HTML includes and render optional Handlebars locals.
@@ -16,7 +18,8 @@ import { resolveProjectOptions } from './options.js';
  * @returns {string} HTML with all nested includes expanded.
  * @throws {Error} If an include is malformed, missing, circular, or has invalid locals.
  */
-function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resourcePath) {
+function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resourcePath, mapKey = null, rewrite = true) {
+  if (mapKey && rewrite) source = mapNestedTemplate(source, mapKey, resourcePath);
   const tree = parse5.parseFragment(source, { sourceCodeLocationInfo: true });
   const includes = [];
 
@@ -67,6 +70,28 @@ function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resource
       ? source.slice(location.startTag.endOffset, location.endTag.startOffset).trim()
       : '';
     const locals = attributes.locals || body;
+    let childMap = mapKey;
+    if (attributes['caweb-prefix']) {
+      if (locals) throw new Error(`Nested include cannot also specify locals in ${resourcePath}`);
+      let prefix;
+      try { prefix = normalizeNestedPrefix(attributes['caweb-prefix']); }
+      catch {
+        throw new Error(`Invalid nested include prefix in ${resourcePath}`);
+      }
+      let bindings;
+      try { bindings = JSON.parse(attributes['caweb-bindings'] || '{}'); }
+      catch (error) { throw new Error(`Invalid nested include bindings in ${resourcePath}: ${error.message}`); }
+      if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings) ||
+          Object.values(bindings).some((value) => !(typeof value === 'string' && value) &&
+            !(value && typeof value === 'object' && !Array.isArray(value) &&
+              Object.keys(value).length === 1 && Object.hasOwn(value, 'projectValue')))) {
+        throw new Error(`Invalid nested include bindings in ${resourcePath}`);
+      }
+      childMap = (key) => {
+        const parentKey = Object.hasOwn(bindings, key) ? bindings[key] : `${prefix}${encodeNestedKey(key)}`;
+        return typeof parentKey === 'string' && mapKey ? mapKey(parentKey) : parentKey;
+      };
+    }
     if (locals) {
       let data;
       try {
@@ -80,7 +105,7 @@ function expandHtmlIncludes(source, rootDir, activeFiles, addWatchFile, resource
     const nextActive = new Set(activeFiles);
     nextActive.add(realFile);
     result += source.slice(previous, start) +
-      expandHtmlIncludes(content, rootDir, nextActive, addWatchFile, file);
+      expandHtmlIncludes(content, rootDir, nextActive, addWatchFile, file, childMap, !locals);
     previous = end;
   }
   return result + source.slice(previous);
