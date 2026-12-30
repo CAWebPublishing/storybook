@@ -1,0 +1,1 @@
+import t from"node:fs";import r from"node:path";export function readProjectAttributes(o){let e=r.join(o,`attributes.json`);if(!t.existsSync(e))return{};let n=JSON.parse(t.readFileSync(e,`utf8`));if(!n||`object`!=typeof n||Array.isArray(n))throw Error(`${e} must contain a project attribute object.`);return n}
