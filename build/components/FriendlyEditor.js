@@ -103,8 +103,10 @@ var i = [ , t => {
     function i(e) {
         if (!e || "object" != typeof e || Array.isArray(e)) throw new Error("attributeTarget must be an object.");
         if ("project" === e.scope) {
-            if (Object.keys(e).some(e => ![ "scope", "namespace" ].includes(e)) || "string" != typeof e.namespace || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(e.namespace) || [ "constructor", "prototype" ].includes(e.namespace)) throw new Error("A project attribute target requires a lowercase namespace, not a component directory.");
-            return {
+            if (Object.keys(e).some(e => ![ "scope", "namespace" ].includes(e)) || void 0 !== e.namespace && ("string" != typeof e.namespace || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(e.namespace) || [ "constructor", "prototype" ].includes(e.namespace))) throw new Error("A project attribute target requires an optional lowercase namespace, not a component directory.");
+            return void 0 === e.namespace ? {
+                scope: "project"
+            } : {
                 scope: "project",
                 namespace: e.namespace
             };
@@ -120,7 +122,7 @@ var i = [ , t => {
     }
     function o(e) {
         const t = i(e);
-        return "project" === t.scope ? `project:${t.namespace}` : t.componentDir;
+        return "project" === t.scope ? `project:${t.namespace ?? ""}` : t.componentDir;
     }
     function s(e, t, {validateHref: r} = {}) {
         for (const [e, r] of Object.entries(t)) {
@@ -226,19 +228,22 @@ var i = [ , t => {
         ATTRIBUTES_UPDATED_EVENT: () => n,
         CONTROLS_PREVIEW_EVENT: () => o,
         CONTROLS_PREVIEW_READY_EVENT: () => s,
-        ELEMENTS_SAVED_EVENT: () => f,
+        ELEMENTS_SAVED_EVENT: () => m,
         FRIENDLY_EDITOR_SAVE_EVENT: () => a,
         FRIENDLY_EDITOR_SAVE_RESULT_EVENT: () => c,
-        LIVE_PREVIEW_CLEAR_EVENT: () => u,
-        LIVE_PREVIEW_EVENT: () => l,
-        LIVE_PREVIEW_READY_EVENT: () => d,
-        NESTED_CONTROLS_EVENT: () => p,
-        NESTED_CONTROLS_READY_EVENT: () => b,
-        SCSS_PREVIEW_CLEAR_EVENT: () => y,
-        SCSS_PREVIEW_EVENT: () => m,
-        SCSS_PREVIEW_READY_EVENT: () => g
+        LIVE_PREVIEW_CLEAR_EVENT: () => p,
+        LIVE_PREVIEW_EVENT: () => f,
+        LIVE_PREVIEW_READY_EVENT: () => b,
+        NESTED_CONTROLS_EVENT: () => y,
+        NESTED_CONTROLS_READY_EVENT: () => g,
+        PROJECT_VALUES_PERSISTED_EVENT: () => l,
+        PROJECT_VALUES_PERSISTED_RESULT_EVENT: () => u,
+        PROJECT_VALUES_SAVED_EVENT: () => d,
+        SCSS_PREVIEW_CLEAR_EVENT: () => h,
+        SCSS_PREVIEW_EVENT: () => E,
+        SCSS_PREVIEW_READY_EVENT: () => v
     });
-    const n = "caweb/attributes/updated", i = "caweb/attributes/loaded", o = "caweb/attribute-builder/controls-preview", s = "caweb/attribute-builder/controls-preview-ready", a = "caweb/friendly-editor/save", c = "caweb/friendly-editor/save-result", l = "caweb/element-builder/preview", u = "caweb/element-builder/preview-clear", d = "caweb/element-builder/preview-ready", f = "caweb/element-builder/saved", p = "caweb/element-builder/nested-controls", b = "caweb/element-builder/nested-controls-ready", m = "caweb/scss-builder/preview", y = "caweb/scss-builder/preview-clear", g = "caweb/scss-builder/preview-ready";
+    const n = "caweb/attributes/updated", i = "caweb/attributes/loaded", o = "caweb/attribute-builder/controls-preview", s = "caweb/attribute-builder/controls-preview-ready", a = "caweb/friendly-editor/save", c = "caweb/friendly-editor/save-result", l = "caweb/project-values/persisted", u = "caweb/project-values/persisted-result", d = "caweb/project-values/saved", f = "caweb/element-builder/preview", p = "caweb/element-builder/preview-clear", b = "caweb/element-builder/preview-ready", m = "caweb/element-builder/saved", y = "caweb/element-builder/nested-controls", g = "caweb/element-builder/nested-controls-ready", E = "caweb/scss-builder/preview", h = "caweb/scss-builder/preview-clear", v = "caweb/scss-builder/preview-ready";
 }, (e, t, r) => {
     r.r(t), r.d(t, {
         default: () => b
@@ -303,14 +308,15 @@ var i = [ , t => {
                 className: "text-muted",
                 children: [ "No ", a.toLowerCase(), " yet." ]
             }, void 0, !0), e.map((a, l) => {
-                const u = `${r}-${l}`, y = [ ...s, l ], g = y.map(e => e + 1).join("."), h = a && "object" == typeof a && !Array.isArray(a);
-                return (0, c.jsxDEV)("fieldset", {
+                const u = `${r}-${l}`, y = [ ...s, l ], g = y.map(e => e + 1).join("."), E = a && "object" == typeof a && !Array.isArray(a), h = s.length ? m : b;
+                return (0, c.jsxDEV)("details", {
                     className: "border rounded p-3 mb-3",
-                    children: [ (0, c.jsxDEV)("legend", {
-                        className: "h6 px-2 w-auto",
-                        children: [ s.length ? m : b, " ", l + 1 ]
-                    }, void 0, !0), h ? (0, c.jsxDEV)(c.Fragment, {
-                        children: (0, c.jsxDEV)(p, {
+                    children: [ (0, c.jsxDEV)("summary", {
+                        className: "h6",
+                        children: [ h, " ", g, E && "string" == typeof a.label && a.label.trim() ? `: ${a.label}` : "" ]
+                    }, void 0, !0), (0, c.jsxDEV)("div", {
+                        className: "mt-3",
+                        children: [ E ? (0, c.jsxDEV)(p, {
                             values: a,
                             attributes: n,
                             project: i,
@@ -325,17 +331,17 @@ var i = [ , t => {
                             idPrefix: f,
                             itemLabel: b,
                             childLabel: m
-                        }, void 0, !1)
-                    }, void 0, !1) : (0, c.jsxDEV)("p", {
-                        className: "text-danger",
-                        children: "This entry must be an object. Correct it in Controls or remove it."
-                    }, void 0, !1), (0, c.jsxDEV)("button", {
-                        type: "button",
-                        className: "btn btn-outline-danger btn-sm",
-                        "aria-label": `Remove ${(s.length ? m : b).toLowerCase()} ${g}`,
-                        onClick: () => t(e.filter((e, t) => t !== l)),
-                        children: "Remove item"
-                    }, void 0, !1) ]
+                        }, void 0, !1) : (0, c.jsxDEV)("p", {
+                            className: "text-danger",
+                            children: "This entry must be an object. Correct it in Controls or remove it."
+                        }, void 0, !1), (0, c.jsxDEV)("button", {
+                            type: "button",
+                            className: "btn btn-outline-danger btn-sm",
+                            "aria-label": `Remove ${h.toLowerCase()} ${g}`,
+                            onClick: () => t(e.filter((e, t) => t !== l)),
+                            children: "Remove item"
+                        }, void 0, !1) ]
+                    }, void 0, !0) ]
                 }, u, !0);
             }), (0, c.jsxDEV)("button", {
                 type: "button",
@@ -346,15 +352,15 @@ var i = [ , t => {
             }, void 0, !0) ]
         }, void 0, !0);
     }
-    function f({name: e, definition: t, config: r, value: n, onChange: i, onError: o, enclosingFields: f, indices: b, project: m, icons: y, idPrefix: g, itemLabel: h, childLabel: E}) {
+    function f({name: e, definition: t, config: r, value: n, onChange: i, onError: o, enclosingFields: f, indices: b, project: m, icons: y, idPrefix: g, itemLabel: E, childLabel: h}) {
         const v = "object" == typeof r.control ? r.control : {
             type: r.control
-        }, j = v.type, A = `${g}-${e}`, x = r.options || [], $ = (0, s.getAttributeFields)(t, f);
-        if ("object" === j && $) {
+        }, j = v.type, A = `${g}-${e}`, x = r.options || [], V = (0, s.getAttributeFields)(t, f);
+        if ("object" === j && V) {
             if ("array" === t.type) return (0, c.jsxDEV)(d, {
                 items: void 0 === n ? [] : n,
                 name: e,
-                fields: $,
+                fields: V,
                 label: t.label,
                 description: t.description,
                 indices: b,
@@ -365,15 +371,15 @@ var i = [ , t => {
                 }),
                 icons: y,
                 idPrefix: g,
-                itemLabel: h,
-                childLabel: E
+                itemLabel: E,
+                childLabel: h
             }, void 0, !1);
             if ("object" === t.type) return void 0 === n || n && "object" == typeof n && !Array.isArray(n) ? (0, c.jsxDEV)("fieldset", {
                 children: [ (0, c.jsxDEV)("legend", {
                     className: "h5",
                     children: t.label
                 }, void 0, !1), (0, c.jsxDEV)(p, {
-                    attributes: $,
+                    attributes: V,
                     values: n ?? {},
                     prefix: `${e}-`,
                     indices: b,
@@ -381,8 +387,8 @@ var i = [ , t => {
                     onError: o,
                     icons: y,
                     idPrefix: g,
-                    itemLabel: h,
-                    childLabel: E,
+                    itemLabel: E,
+                    childLabel: h,
                     onChange: t => i({
                         [e]: {
                             ...n,
@@ -397,20 +403,20 @@ var i = [ , t => {
                 }, void 0, !1), (0, c.jsxDEV)("button", {
                     type: "button",
                     onClick: () => i({
-                        [e]: l($)
+                        [e]: l(V)
                     }),
                     children: [ "Reset ", t.label ]
                 }, void 0, !0) ]
             }, void 0, !0);
         }
-        const V = e => v.labels?.[String(e)] ?? t.labels?.[String(e)] ?? String(e), N = (e, t) => JSON.stringify(e) === JSON.stringify(t);
+        const _ = e => v.labels?.[String(e)] ?? t.labels?.[String(e)] ?? String(e), $ = (e, t) => JSON.stringify(e) === JSON.stringify(t);
         if ([ "select", "multi-select", "radio", "inline-radio", "check", "inline-check" ].includes(j) && !x.length) return (0, c.jsxDEV)("p", {
             className: "text-danger",
             role: "alert",
             children: "Add choices for this control in Attribute Builder."
         }, void 0, !1);
         if ([ "select", "multi-select" ].includes(j)) {
-            const r = "multi-select" === j, o = r && Array.isArray(n) ? x.flatMap((e, t) => n.some(t => N(t, e)) ? [ String(t) ] : []) : x.findIndex(e => N(e, n));
+            const r = "multi-select" === j, o = r && Array.isArray(n) ? x.flatMap((e, t) => n.some(t => $(t, e)) ? [ String(t) ] : []) : x.findIndex(e => $(e, n));
             return (0, c.jsxDEV)("select", {
                 className: "form-select",
                 id: A,
@@ -425,7 +431,7 @@ var i = [ , t => {
                     children: "Choose an option"
                 }, void 0, !1), x.map((e, t) => (0, c.jsxDEV)("option", {
                     value: t,
-                    children: V(e)
+                    children: _(e)
                 }, t, !1)) ]
             }, void 0, !0);
         }
@@ -442,14 +448,14 @@ var i = [ , t => {
                         id: `${A}-${o}`,
                         name: e,
                         type: t ? "checkbox" : "radio",
-                        checked: t ? Array.isArray(n) && n.some(e => N(e, r)) : N(n, r),
+                        checked: t ? Array.isArray(n) && n.some(e => $(e, r)) : $(n, r),
                         onChange: o => i({
-                            [e]: t ? o.target.checked ? [ ...Array.isArray(n) ? n : [], r ] : (Array.isArray(n) ? n : []).filter(e => !N(e, r)) : r
+                            [e]: t ? o.target.checked ? [ ...Array.isArray(n) ? n : [], r ] : (Array.isArray(n) ? n : []).filter(e => !$(e, r)) : r
                         })
                     }, void 0, !1), (0, c.jsxDEV)("label", {
                         className: "form-check-label",
                         htmlFor: `${A}-${o}`,
-                        children: V(r)
+                        children: _(r)
                     }, void 0, !1) ]
                 }, o, !0))
             }, void 0, !1);
@@ -559,18 +565,18 @@ var i = [ , t => {
         }, void 0, !0);
     }
     function p({values: e, attributes: t, project: r, onChange: a, onError: l, prefix: u = "", indices: d = [], icons: p = [], idPrefix: b = "friendly", itemLabel: m = "Item", childLabel: y = "Child item"}) {
-        const [g, h] = (0, n.useState)({}), E = (0, o.buildArgTypes)(t, e, r), v = (0, o.buildArgs)(t, e), j = Object.entries(E).filter(([e, r]) => "attrs" !== e && Object.hasOwn(t, e) && !1 !== r.control && (0, i.includeConditionalArg)(r, v, {
+        const [g, E] = (0, n.useState)({}), h = (0, o.buildArgTypes)(t, e, r), v = (0, o.buildArgs)(t, e), j = Object.entries(h).filter(([e, r]) => "attrs" !== e && Object.hasOwn(t, e) && !1 !== r.control && (0, i.includeConditionalArg)(r, v, {
             [o.PROJECT_CONDITION_GLOBAL]: !0
         })).map(([n, i]) => {
-            const o = t[n], g = e[n], h = o.label || n, E = `${u}${n}`, v = "string" == typeof i.control ? i.control : i.control?.type, j = "object" === v && (0, s.getAttributeFields)(o, u ? t : null), A = j || "icon" === v ? null : [ "radio", "inline-radio", "check", "inline-check", "file" ].includes(v) ? "div" : "label", x = A || "div", $ = (0, c.jsxDEV)("div", {
+            const o = t[n], g = e[n], E = o.label || n, h = `${u}${n}`, v = "string" == typeof i.control ? i.control : i.control?.type, j = "object" === v && (0, s.getAttributeFields)(o, u ? t : null), A = j || "icon" === v ? null : [ "radio", "inline-radio", "check", "inline-check", "file" ].includes(v) ? "div" : "label", x = A || "div", V = (0, c.jsxDEV)("div", {
                 className: "mb-3",
                 children: [ A && (0, c.jsxDEV)(x, {
                     className: "form-label",
-                    id: `${b}-${E}-label`,
-                    htmlFor: "label" === A ? `${b}-${E}` : void 0,
-                    children: [ h, o.required ? " (required)" : "" ]
+                    id: `${b}-${h}-label`,
+                    htmlFor: "label" === A ? `${b}-${h}` : void 0,
+                    children: [ E, o.required ? " (required)" : "" ]
                 }, void 0, !0), (0, c.jsxDEV)(f, {
-                    name: E,
+                    name: h,
                     definition: o,
                     config: i,
                     value: g,
@@ -578,7 +584,7 @@ var i = [ , t => {
                     indices: d,
                     project: r,
                     onChange: e => a({
-                        [n]: e[E]
+                        [n]: e[h]
                     }),
                     onError: l,
                     icons: p,
@@ -592,7 +598,7 @@ var i = [ , t => {
             }, n, !0);
             return {
                 category: u && o.category || "",
-                element: $
+                element: V
             };
         }), A = new Map;
         return j.forEach(({category: e, element: t}) => {
@@ -602,7 +608,7 @@ var i = [ , t => {
                 className: "mb-3",
                 onToggle: t => {
                     const r = t.currentTarget.open;
-                    h(t => ({
+                    E(t => ({
                         ...t,
                         [e]: r
                     }));
@@ -1166,22 +1172,22 @@ let a = {};
     });
     var e = s(1), t = s(5), r = s(6), n = s(9), i = s(10), o = s(2);
     function c({args: s, onChange: a, context: c, attributes: l, defaults: u, project: d, icons: f}) {
-        const p = (0, r.normalizeAttributeTarget)(c.parameters?.caweb?.attributeTarget), b = (0, r.attributeTargetKey)(p), [m, y] = (0, e.useState)(l), [g, h] = (0, e.useState)(null), [E, v] = (0, e.useState)(c.initialArgs || u), [j, A] = (0, e.useState)({}), [x, $] = (0, e.useState)(!1), [V, N] = (0, e.useState)(""), [_, D] = (0, e.useState)(""), O = (0, e.useRef)(null), w = g || m, S = Object.fromEntries(Object.keys(w).filter(e => "attrs" !== e).map(e => [ e, s[e] ])), C = JSON.stringify(S), T = Object.fromEntries(Object.keys(S).map(e => [ e, E?.[e] ])), I = (0, r.validateProjectValues)(S, w), R = C !== JSON.stringify(T), P = Object.values(j).find(Boolean);
+        const p = (0, r.normalizeAttributeTarget)(c.parameters?.caweb?.attributeTarget), b = (0, r.attributeTargetKey)(p), [m, y] = (0, e.useState)(l), [g, E] = (0, e.useState)(null), [h, v] = (0, e.useState)(c.initialArgs || u), [j, A] = (0, e.useState)({}), [x, V] = (0, e.useState)(!1), [_, $] = (0, e.useState)(""), [N, D] = (0, e.useState)(""), O = (0, e.useRef)(null), w = g || m, S = Object.fromEntries(Object.keys(w).filter(e => "attrs" !== e).map(e => [ e, s[e] ])), T = JSON.stringify(S), C = Object.fromEntries(Object.keys(S).map(e => [ e, h?.[e] ])), R = (0, r.validateProjectValues)(S, w), I = T !== JSON.stringify(C), P = Object.values(j).find(Boolean);
         (0, e.useEffect)(() => {
             y(l);
         }, [ l ]), (0, e.useEffect)(() => {
             v(c.initialArgs || u);
         }, [ c.initialArgs, u ]), (0, e.useEffect)(() => {
-            D(""), N("");
-        }, [ C, w ]), (0, e.useEffect)(() => {
+            D(""), $("");
+        }, [ T, w ]), (0, e.useEffect)(() => {
             const e = t.addons.getChannel();
-            h(null), $(!1);
+            E(null), V(!1);
             const r = e => {
-                e?.storyId === c.id && (null === e.argTypes ? h(null) : e.attributes && "object" == typeof e.attributes && !Array.isArray(e.attributes) && h(e.attributes));
+                e?.storyId === c.id && (null === e.argTypes ? E(null) : e.attributes && "object" == typeof e.attributes && !Array.isArray(e.attributes) && E(e.attributes));
             }, i = e => {
                 e?.target?.scope === p.scope && ("project" === p.scope ? e.target.namespace === p.namespace : e.target.componentDir === p.componentDir) && e.attributes && "object" == typeof e.attributes && !Array.isArray(e.attributes) && y(e.attributes);
             }, o = e => {
-                e?.storyId === c.id && e.requestId === O.current?.id && (clearTimeout(O.current.timer), O.current = null, $(!1), !0 === e.ok && e.args && "object" == typeof e.args && !Array.isArray(e.args) ? (v(e.args), N("Settings saved.")) : D(e.error || "Controls did not confirm the saved values."));
+                e?.storyId === c.id && e.requestId === O.current?.id && (clearTimeout(O.current.timer), O.current = null, V(!1), !0 === e.ok && e.args && "object" == typeof e.args && !Array.isArray(e.args) ? (v(e.args), $("Settings saved.")) : D(e.error || "Controls did not confirm the saved values."));
             };
             return e.on(n.CONTROLS_PREVIEW_EVENT, r), e.on(n.ATTRIBUTES_UPDATED_EVENT, i), e.on(n.FRIENDLY_EDITOR_SAVE_RESULT_EVENT, o), e.emit(n.CONTROLS_PREVIEW_READY_EVENT, {
                 storyId: c.id
@@ -1204,11 +1210,11 @@ let a = {};
                 children: "Edit values here or in Controls; both stay synchronized. Attribute Builder manages the fields."
             }, void 0, !1), (0, o.jsxDEV)("form", {
                 onSubmit: e => {
-                    if (e.preventDefault(), x || g || I || P || !R) return;
+                    if (e.preventDefault(), x || g || R || P || !I) return;
                     const r = crypto.randomUUID();
-                    $(!0), D(""), N("");
+                    V(!0), D(""), $("");
                     const i = setTimeout(() => {
-                        O.current = null, $(!1), D("Controls did not respond. Use the development server with the updated CAWeb Storybook package.");
+                        O.current = null, V(!1), D("Controls did not respond. Use the development server with the updated CAWeb Storybook package.");
                     }, 3e4);
                     O.current = {
                         id: r,
@@ -1241,16 +1247,16 @@ let a = {};
                 }, void 0, !1), (0, o.jsxDEV)("button", {
                     className: "btn btn-primary mt-3",
                     type: "submit",
-                    disabled: x || !!g || !!I || !!P || !R,
+                    disabled: x || !!g || !!R || !!P || !I,
                     children: "Save"
                 }, void 0, !1) ]
-            }, void 0, !0), (_ || I || P) && (0, o.jsxDEV)("p", {
+            }, void 0, !0), (N || R || P) && (0, o.jsxDEV)("p", {
                 className: "text-danger mt-2",
                 role: "alert",
-                children: _ || I || P
-            }, void 0, !1), V && (0, o.jsxDEV)("p", {
+                children: N || R || P
+            }, void 0, !1), _ && (0, o.jsxDEV)("p", {
                 role: "status",
-                children: V
+                children: _
             }, void 0, !1) ]
         }, void 0, !0);
     }

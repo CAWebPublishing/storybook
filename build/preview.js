@@ -18,19 +18,22 @@ var i = [ , t => {
         ATTRIBUTES_UPDATED_EVENT: () => n,
         CONTROLS_PREVIEW_EVENT: () => o,
         CONTROLS_PREVIEW_READY_EVENT: () => s,
-        ELEMENTS_SAVED_EVENT: () => f,
+        ELEMENTS_SAVED_EVENT: () => y,
         FRIENDLY_EDITOR_SAVE_EVENT: () => a,
         FRIENDLY_EDITOR_SAVE_RESULT_EVENT: () => c,
-        LIVE_PREVIEW_CLEAR_EVENT: () => u,
-        LIVE_PREVIEW_EVENT: () => l,
-        LIVE_PREVIEW_READY_EVENT: () => d,
-        NESTED_CONTROLS_EVENT: () => p,
-        NESTED_CONTROLS_READY_EVENT: () => m,
-        SCSS_PREVIEW_CLEAR_EVENT: () => b,
-        SCSS_PREVIEW_EVENT: () => y,
-        SCSS_PREVIEW_READY_EVENT: () => g
+        LIVE_PREVIEW_CLEAR_EVENT: () => p,
+        LIVE_PREVIEW_EVENT: () => f,
+        LIVE_PREVIEW_READY_EVENT: () => m,
+        NESTED_CONTROLS_EVENT: () => b,
+        NESTED_CONTROLS_READY_EVENT: () => g,
+        PROJECT_VALUES_PERSISTED_EVENT: () => l,
+        PROJECT_VALUES_PERSISTED_RESULT_EVENT: () => u,
+        PROJECT_VALUES_SAVED_EVENT: () => d,
+        SCSS_PREVIEW_CLEAR_EVENT: () => h,
+        SCSS_PREVIEW_EVENT: () => E,
+        SCSS_PREVIEW_READY_EVENT: () => $
     });
-    const n = "caweb/attributes/updated", i = "caweb/attributes/loaded", o = "caweb/attribute-builder/controls-preview", s = "caweb/attribute-builder/controls-preview-ready", a = "caweb/friendly-editor/save", c = "caweb/friendly-editor/save-result", l = "caweb/element-builder/preview", u = "caweb/element-builder/preview-clear", d = "caweb/element-builder/preview-ready", f = "caweb/element-builder/saved", p = "caweb/element-builder/nested-controls", m = "caweb/element-builder/nested-controls-ready", y = "caweb/scss-builder/preview", b = "caweb/scss-builder/preview-clear", g = "caweb/scss-builder/preview-ready";
+    const n = "caweb/attributes/updated", i = "caweb/attributes/loaded", o = "caweb/attribute-builder/controls-preview", s = "caweb/attribute-builder/controls-preview-ready", a = "caweb/friendly-editor/save", c = "caweb/friendly-editor/save-result", l = "caweb/project-values/persisted", u = "caweb/project-values/persisted-result", d = "caweb/project-values/saved", f = "caweb/element-builder/preview", p = "caweb/element-builder/preview-clear", m = "caweb/element-builder/preview-ready", y = "caweb/element-builder/saved", b = "caweb/element-builder/nested-controls", g = "caweb/element-builder/nested-controls-ready", E = "caweb/scss-builder/preview", h = "caweb/scss-builder/preview-clear", $ = "caweb/scss-builder/preview-ready";
 }, , t => {
     t.exports = n;
 }, (t, e, r) => {
@@ -750,11 +753,11 @@ var i = [ , t => {
         previewHtml: () => x,
         previewJsx: () => B,
         previewableElements: () => s.previewableElements,
-        removeNode: () => O,
+        removeNode: () => S,
         resolveLiveHtmlAttrs: () => I,
         resolvePreviewText: () => C,
         resolveTagName: () => s.resolveTagName,
-        restoreNode: () => S,
+        restoreNode: () => O,
         setClassRuleOperator: () => p,
         setVisibilityOperator: () => y,
         updateNode: () => v,
@@ -890,10 +893,10 @@ var i = [ , t => {
             textPosition: e
         } : n;
     }
-    function O(t, e) {
-        return t.filter(t => t.id !== e).map(t => A(t, Array.isArray(t.children) ? O(t.children, e) : [], 0));
-    }
     function S(t, e) {
+        return t.filter(t => t.id !== e).map(t => A(t, Array.isArray(t.children) ? S(t.children, e) : [], 0));
+    }
+    function O(t, e) {
         const {node: r, parentId: n, index: i, beforeId: o, afterId: s} = e;
         if (E([ r ]).map(t => t.node.id).some(e => $(t, e))) throw new Error("An element from the deleted subtree already exists.");
         if (n && !$(t, n)) throw new Error("The deleted element’s parent no longer exists.");
@@ -1037,9 +1040,9 @@ var i = [ , t => {
                 const t = _.join(" ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
                 h.push(`class="${t}"`);
             }
-            const O = j.id || E.id || (A ? u.attrs?.id : "") || "", S = (0, o.interpolateWithArgs)(O, m, f);
-            if (S) {
-                const t = S.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            const S = j.id || E.id || (A ? u.attrs?.id : "") || "", O = (0, o.interpolateWithArgs)(S, m, f);
+            if (O) {
+                const t = O.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
                 h.push(`id="${t}"`);
             }
             const w = (0, o.reactStyleObject)({
@@ -1091,12 +1094,12 @@ var i = [ , t => {
             project: f
         }) ];
         u && _.push("values.className");
-        const O = [];
-        _.length > 0 && O.push(`className={[${_.join(", ")}].filter(Boolean).join(' ')}`);
-        const S = j?.attrs?.id || E.id || A?.id || "";
-        if (S) {
-            const t = "string" == typeof S ? (0, o.interpolatedTextExpression)(S, f) : null;
-            O.push(`id={${t ?? JSON.stringify(S)}}`);
+        const S = [];
+        _.length > 0 && S.push(`className={[${_.join(", ")}].filter(Boolean).join(' ')}`);
+        const O = j?.attrs?.id || E.id || A?.id || "";
+        if (O) {
+            const t = "string" == typeof O ? (0, o.interpolatedTextExpression)(O, f) : null;
+            S.push(`id={${t ?? JSON.stringify(O)}}`);
         }
         const w = {
             ...A?.style || {},
@@ -1105,13 +1108,13 @@ var i = [ , t => {
         };
         if (Object.keys(w).length > 0) {
             const t = (0, o.styleObjectExpression)(w, f);
-            "{}" !== t && O.push(`style={${t}}`, `ref={${o.EMPTY_STYLE_REF_EXPRESSION}}`);
+            "{}" !== t && S.push(`style={${t}}`, `ref={${o.EMPTY_STYLE_REF_EXPRESSION}}`);
         }
         if (t.htmlAttrs && "object" == typeof t.htmlAttrs) for (const [e, r] of Object.entries(t.htmlAttrs)) {
             const t = R(e, r, f);
-            t && O.push(t);
+            t && S.push(t);
         }
-        const T = O.length > 0 ? `<${g} ${O.join(" ")}>` : `<${g}>`;
+        const T = S.length > 0 ? `<${g} ${S.join(" ")}>` : `<${g}>`;
         if (N.has(y)) return `${m}${T.slice(0, -1)} />`;
         const I = Array.isArray(t.children) ? t.children : [], V = "string" == typeof t.text ? t.text : "", C = (0, o.interpolatedTextExpression)(V, f), x = (0, l.itemField)(h) ? `__cawebItemContent(values, ${JSON.stringify(h)}, ${C ?? JSON.stringify(V)})` : V ? `${$} || ${C ?? JSON.stringify(V)}` : `${$} ?? ''`;
         if (0 === I.length) return h ? `${m}${T}{${x}}</${g}>` : `${m}${T}${C ? `{${C}}` : V}</${g}>`;
@@ -1136,7 +1139,7 @@ var i = [ , t => {
         RESERVED_HTML_ATTRS: () => l,
         boundTagExpression: () => h,
         getMetadataBindingKey: () => v,
-        previewableElements: () => S,
+        previewableElements: () => O,
         resolveTagName: () => E,
         sanitizeNodesForSave: () => _,
         validateBindings: () => j,
@@ -1304,19 +1307,19 @@ var i = [ , t => {
         return {
             nodes: t.map((t, o) => {
                 const s = A(t, `elements[${o}]`, e, r, !1, n);
-                return s && i.push(s), s ? t : O(t);
+                return s && i.push(s), s ? t : S(t);
             }),
             errors: i
         };
     }
-    function O(t) {
+    function S(t) {
         return {
             ...t,
             htmlAttrs: Object.fromEntries(Object.entries(t.htmlAttrs || {}).filter(([t]) => t.trim()).map(([t, e]) => [ t.trim(), e ])),
-            children: (t.children || []).map(O)
+            children: (t.children || []).map(S)
         };
     }
-    function S(t, e, r, o = !1, c = {}) {
+    function O(t, e, r, o = !1, c = {}) {
         return t.map(t => {
             const l = o || Boolean(t.repeat), u = $(e), d = [ t.bind, t.classBind, ...[ t.visibility, ...Array.isArray(t.attrs?.classnames) ? t.attrs.classnames : [], ...Object.values(t.attrs?.style || {}), ...Object.values(t.htmlAttrs || {}) ].flatMap(t => [ t?.attr, ...(0, a.conditionRules)(t).map(t => t.attr) ]) ].filter(t => l && (0, s.itemField)(t)), f = u && [ ...u, ...d ], p = t.attrs?.classnames, {visibility: m, ...y} = t;
             return {
@@ -1355,7 +1358,7 @@ var i = [ , t => {
                 ...void 0 !== t.htmlAttrs ? {
                     htmlAttrs: Object.fromEntries(Object.entries(t.htmlAttrs || {}).filter(([, t]) => !b(t, f, c)))
                 } : {},
-                children: S(t.children || [], e, r, l, c)
+                children: O(t.children || [], e, r, l, c)
             };
         });
     }
@@ -1435,12 +1438,12 @@ var i = [ , t => {
             }, `${i}-${e.moduleUrl}`, !1);
         }
         var v;
-        const j = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "", A = (0, c.resolveTagName)(t.tag, j ? "project" === t.tagBindSource ? (0, l.projectAttribute)(j, h) : r[j] : void 0), _ = t.attrs || {}, O = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", S = (0, c.getMetadataBindingKey)(t), w = S && e[S] ? e[S] : null, N = p && e.attrs && "object" == typeof e.attrs ? e.attrs : null, T = [ ...(0, o.evaluateClassnames)(N?.classnames, r, null, {
+        const j = "string" == typeof t.tagBind && t.tagBind.trim() ? t.tagBind.trim() : "", A = (0, c.resolveTagName)(t.tag, j ? "project" === t.tagBindSource ? (0, l.projectAttribute)(j, h) : r[j] : void 0), _ = t.attrs || {}, S = "string" == typeof t.bind && t.bind.trim() ? t.bind.trim() : "", O = (0, c.getMetadataBindingKey)(t), w = O && e[O] ? e[O] : null, N = p && e.attrs && "object" == typeof e.attrs ? e.attrs : null, T = [ ...(0, o.evaluateClassnames)(N?.classnames, r, null, {
             project: h
-        }), ...(0, o.evaluateClassnames)(_.classnames, r, t.classBind?.trim() || O || null, {
+        }), ...(0, o.evaluateClassnames)(_.classnames, r, t.classBind?.trim() || S || null, {
             project: h,
             defaultSource: t.classBind?.trim() ? t.classBindSource : t.bindSource
-        }), ...(0, o.evaluateClassnames)(w?.attrs?.classnames, r, S || null, {
+        }), ...(0, o.evaluateClassnames)(w?.attrs?.classnames, r, O || null, {
             project: h
         }) ];
         p && r.className && T.push(r.className);
@@ -1459,7 +1462,7 @@ var i = [ , t => {
         if (Object.keys(P).length > 0 && (I.style = P), I.ref = t => {
             "" === t?.getAttribute("style") && t.removeAttribute("style");
         }, y.has(A)) return n.default.createElement(A, I);
-        const B = Array.isArray(t.children) ? t.children : [], L = (0, a.interpolateWithArgs)("string" == typeof t.text ? t.text : "", r, h), W = O ? "project" === t.bindSource ? String((0, l.projectAttribute)(O, h)) : (0, f.scopedValue)(r, O) : void 0, D = (0, u.withInnerText)(t, B.map((t, n) => E(t, e, r, t.id || `${i}-${n}`, !1, h, $)), O ? (0, f.itemField)(O) ? (0, f.itemContent)(r, O, L) : W || L : L || void 0);
+        const B = Array.isArray(t.children) ? t.children : [], L = (0, a.interpolateWithArgs)("string" == typeof t.text ? t.text : "", r, h), W = S ? "project" === t.bindSource ? String((0, l.projectAttribute)(S, h)) : (0, f.scopedValue)(r, S) : void 0, D = (0, u.withInnerText)(t, B.map((t, n) => E(t, e, r, t.id || `${i}-${n}`, !1, h, $)), S ? (0, f.itemField)(S) ? (0, f.itemContent)(r, S, L) : W || L : L || void 0);
         return n.default.createElement(A, I, ...D);
     }
     function h(t, e) {
